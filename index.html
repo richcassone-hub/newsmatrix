@@ -1,0 +1,3671 @@
+<!DOCTYPE html>
+<!--
+  NewsMatrix
+  Version: 4.6
+  Build: v4.7 Dialog keyboard handling and stricter favorite rules.
+  Notes: Single-file HTML/CSS/JS app. No server required. Uses localStorage. YouTube embeds may require serving from localhost instead of opening with file://.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>NewsMatrix</title>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --panel: #111822;
+      --panel-2: #172231;
+      --tile: #070a0f;
+      --tile-border: #293445;
+      --active: #4ea1ff;
+      --text: #e8eef7;
+      --muted: #9aa9ba;
+      --danger: #ff5a66;
+      --ok: #65d17b;
+      --shadow: rgba(0,0,0,0.45);
+      --control-h: 58px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      overflow: hidden;
+    }
+
+    button, select, input, textarea {
+      font: inherit;
+    }
+
+    .app {
+      height: 100vh;
+      width: 100vw;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .topbar {
+      height: var(--control-h);
+      min-height: var(--control-h);
+      background: linear-gradient(180deg, #17202d, #101720);
+      border-bottom: 1px solid #263347;
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 16px;
+      padding: 0 14px;
+      box-shadow: 0 3px 12px var(--shadow);
+      z-index: 10;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 230px;
+    }
+
+    .logo {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      background:
+        linear-gradient(90deg, transparent 47%, rgba(255,255,255,.18) 49%, transparent 51%),
+        linear-gradient(0deg, transparent 47%, rgba(255,255,255,.18) 49%, transparent 51%),
+        linear-gradient(135deg, #4ea1ff, #263347);
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.18);
+    }
+
+    .title {
+      font-weight: 700;
+      letter-spacing: .2px;
+      font-size: 18px;
+      white-space: nowrap;
+    }
+
+    .version {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 500;
+      margin-left: 4px;
+    }
+
+    .center-controls,
+    .right-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .center-controls { justify-content: center; }
+    .right-controls { justify-content: flex-end; }
+
+    .dirty-indicator {
+      display: inline-block;
+      margin-left: 6px;
+      color: var(--active);
+      font-size: 13px;
+      vertical-align: 1px;
+    }
+    .dirty-indicator.dirty::after { content: ""; }
+
+    .health-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex: 0 0 auto;
+      background: #5f6f82;
+      box-shadow: 0 0 8px rgba(255,255,255,.08);
+    }
+    .health-dot.loading { background: #f5c84b; box-shadow: 0 0 8px rgba(245,200,75,.38); }
+    .health-dot.playing { background: var(--ok); box-shadow: 0 0 8px rgba(101,209,123,.35); }
+    .health-dot.error { background: var(--danger); box-shadow: 0 0 8px rgba(255,90,102,.35); }
+    .health-dot.paused { background: #8b98a8; box-shadow: 0 0 8px rgba(139,152,168,.25); }
+
+    .radio-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid rgba(255,255,255,.14);
+      background: rgba(78,161,255,.10);
+      color: var(--active);
+      font-size: 25px;
+      box-shadow: inset 0 0 16px rgba(78,161,255,.06);
+    }
+
+    .rich-toolbar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 7px;
+    }
+    .rich-btn {
+      border: 1px solid #314057;
+      background: #172231;
+      color: var(--text);
+      border-radius: 6px;
+      min-height: 28px;
+      padding: 3px 8px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .rich-btn:hover { border-color: var(--active); }
+    .rich-editor {
+      min-height: 130px;
+      max-height: 240px;
+      overflow: auto;
+      background: #0b1119;
+      border: 1px solid #314057;
+      color: var(--text);
+      border-radius: 7px;
+      padding: 10px;
+      outline: none;
+      line-height: 1.4;
+    }
+    .rich-editor:empty::before {
+      content: attr(data-placeholder);
+      color: #6d7c8e;
+    }
+    .text-content { text-align: left; align-items: flex-start; justify-content: flex-start; overflow:auto; padding: 14px; line-height: 1.45; }
+    .text-content p, .text-content div { margin: 0 0 .55em; }
+    .text-content ul,
+    .text-content ol { display:block; margin-top: 0.5em; margin-bottom: 0.5em; padding-left: 1.65em; list-style-position: outside; }
+    .text-content ul { list-style-type: disc; }
+    .text-content ol { list-style-type: decimal; }
+    .text-content li { display:list-item; margin: .2em 0; }
+    .text-content a { color: var(--active); }
+
+
+    .control,
+    .btn {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid #314057;
+      border-radius: 7px;
+      height: 34px;
+      padding: 0 10px;
+      outline: none;
+    }
+
+    .control { min-width: 150px; }
+    #gridSizeSelect { min-width: 86px; width: 86px; }
+    #savedGridSelect.dirty { font-style: italic; color: #cfe4ff; }
+
+    .brand { cursor: pointer; user-select: none; }
+    .brand:active .logo { transform: translateY(1px); }
+    .title { white-space: nowrap; line-height: 1.05; }
+    .version { font-size: 12px; color: var(--muted); margin-left: 4px; }
+
+    .widget-tile {
+      height: 100%;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: clamp(4px, 1.1vmin, 10px);
+      padding: clamp(8px, 2vmin, 20px);
+      color: var(--text);
+      background: radial-gradient(circle at center, rgba(78,161,255,.11), transparent 62%);
+      overflow: hidden;
+    }
+
+    .widget-main {
+      font-size: clamp(18px, min(4.8vw, 9vh), 54px);
+      font-weight: 750;
+      letter-spacing: .01em;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.05;
+      max-width: 100%;
+      white-space: nowrap;
+    }
+
+    .date-widget .widget-main {
+      white-space: normal;
+      display: flex;
+      flex-direction: column;
+      gap: .12em;
+      font-size: clamp(16px, min(4vw, 7vh), 42px);
+    }
+
+    .widget-sub {
+      color: var(--muted);
+      font-size: clamp(10px, min(1.2vw, 2.2vh), 15px);
+      text-transform: uppercase;
+      letter-spacing: .1em;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+
+    .btn {
+      cursor: pointer;
+      min-width: 76px;
+    }
+
+    .btn:hover,
+    .control:hover { border-color: #4a6385; }
+
+
+    .btn:active,
+    .icon-btn:active,
+    .audio-status:active,
+    .add-feed:active,
+    .tool-btn:active {
+      transform: translateY(1px);
+      filter: brightness(1.22);
+      box-shadow: inset 0 2px 8px rgba(0,0,0,.45);
+    }
+
+    .btn.pressed,
+    .icon-btn.pressed,
+    .audio-status.pressed,
+    .tool-btn.pressed {
+      border-color: var(--active);
+      background: #21354c;
+      box-shadow: inset 0 2px 8px rgba(0,0,0,.45), 0 0 0 1px rgba(78,161,255,.25);
+    }
+
+
+    .btn.danger { color: #ffd7db; border-color: #62333a; background: #301920; }
+    .btn.danger:hover { border-color: var(--danger); }
+
+    .icon-btn {
+      border: 1px solid var(--tile-border);
+      background: var(--panel-2);
+      color: var(--text);
+      border-radius: 8px;
+      height: 36px;
+      width: 40px;
+      cursor: pointer;
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    .icon-btn:hover { border-color: var(--active); }
+
+    .audio-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 34px;
+      min-width: 88px;
+      padding: 0 10px;
+      border: 1px solid #314057;
+      border-radius: 7px;
+      background: var(--panel-2);
+      color: var(--muted);
+      font-size: 13px;
+      user-select: none;
+    }
+
+    .audio-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--danger);
+      box-shadow: 0 0 9px rgba(255,90,102,.25);
+    }
+
+    .audio-status.playing .audio-dot {
+      background: var(--ok);
+      box-shadow: 0 0 9px rgba(101,209,123,.35);
+    }
+
+    .grid {
+      flex: 1;
+      display: grid;
+      gap: 8px;
+      padding: 8px;
+      min-height: 0;
+      background: #070b10;
+    }
+
+    .tile {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      background: var(--tile);
+      border: 1px solid var(--tile-border);
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.02);
+      cursor: grab;
+    }
+
+    .tile:active { cursor: grabbing; }
+
+    .tile-header {
+      position: absolute;
+      box-sizing: border-box;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 20px;
+      z-index: 8;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 0 8px;
+      background: rgba(11,15,20,.94);
+      border-bottom: 1px solid rgba(255,255,255,.10);
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 20px;
+      user-select: none;
+      cursor: pointer;
+    }
+
+    .tile.active-audio .tile-header { color: #e8f3ff; }
+
+    .tile-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .tile-drag-handle {
+      display: none;
+    }
+
+    .tile-drag-handle:hover {
+      background: rgba(255,255,255,.10);
+      color: var(--text);
+    }
+
+    .tile-drag-handle:active { cursor: grabbing; }
+
+    .tile-mute-status {
+      flex: 0 0 auto;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .35px;
+    }
+
+    .tile-volume {
+      width: 70px;
+      accent-color: var(--active);
+      flex: 0 0 auto;
+      cursor: pointer;
+    }
+
+    .tile-header-right {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex: 0 0 auto;
+    }
+
+    .tile-content {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 20px;
+      bottom: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 0;
+      min-height: 0;
+      background: var(--tile);
+    }
+
+    .tile.active-audio {
+      border-color: var(--active);
+      box-shadow: 0 0 0 2px rgba(78,161,255,.35), inset 0 0 0 1px rgba(255,255,255,.04);
+    }
+
+    .tile.dragging {
+      opacity: .45;
+    }
+
+    .tile.drop-target {
+      outline: 2px dashed var(--active);
+      outline-offset: -6px;
+    }
+
+    .blank {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(circle at center, #111923 0%, #070a0f 70%);
+    }
+
+    .add-feed {
+      border: 1px solid #3b506d;
+      background: #142030;
+      color: var(--text);
+      border-radius: 999px;
+      padding: 10px 18px;
+      cursor: pointer;
+    }
+
+    .add-feed:hover { border-color: var(--active); }
+
+    .media,
+    .frame,
+    .image-content {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+      background: #000;
+    }
+
+    video.media { object-fit: contain; }
+
+    audio.media {
+      width: calc(100% - 34px);
+      height: 48px;
+      background: #000;
+    }
+
+    .audio-tile {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      padding: 20px;
+      background: radial-gradient(circle at center, #141f2d 0%, #070a0f 70%);
+    }
+
+    .audio-label {
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+      white-space: nowrap;
+    }
+
+    .image-content { object-fit: contain; }
+
+    .text-content {
+      width: 100%;
+      height: 100%;
+      padding: 18px;
+      overflow: auto;
+      white-space: pre-wrap;
+      line-height: 1.4;
+      color: var(--text);
+      background: #0a0f16;
+    }
+
+    .error {
+      padding: 18px;
+      text-align: center;
+      color: #ffc7cd;
+      font-size: 14px;
+      line-height: 1.35;
+    }
+
+    .click-catcher {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .hover-layer {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 20px;
+      bottom: 0;
+      z-index: 5;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity .12s ease;
+    }
+
+    .tile:hover .hover-layer { opacity: 1; }
+
+    .feed-name {
+      position: absolute;
+      left: 8px;
+      top: 8px;
+      max-width: calc(100% - 16px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      background: rgba(7,10,15,.78);
+      border: 1px solid rgba(255,255,255,.12);
+      border-radius: 6px;
+      padding: 4px 7px;
+      color: #f0f5ff;
+      font-size: 12px;
+      backdrop-filter: blur(6px);
+    }
+
+    .tile-toolbar {
+      position: absolute;
+      left: 50%;
+      bottom: 8px;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 6px;
+      background: rgba(7,10,15,.82);
+      border: 1px solid rgba(255,255,255,.12);
+      border-radius: 999px;
+      padding: 5px;
+      pointer-events: auto;
+      backdrop-filter: blur(6px);
+    }
+
+    .tool-btn {
+      border: 0;
+      background: #1a2736;
+      color: var(--text);
+      border-radius: 999px;
+      padding: 5px 9px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .tool-btn:hover { background: #253850; }
+    .tool-btn.remove:hover { background: #5c222b; }
+
+
+
+    .stream-label {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 1;
+      max-width: calc(100% - 32px);
+      padding: 8px 12px;
+      border: 1px solid rgba(255,255,255,.12);
+      border-radius: 999px;
+      background: rgba(7,10,15,.72);
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+    }
+
+    .drag-ghost {
+      position: fixed;
+      left: -10000px;
+      top: -10000px;
+      width: 220px;
+      height: 130px;
+      opacity: .85;
+      pointer-events: none;
+      z-index: 9999;
+      border: 2px solid var(--active);
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 18px 45px rgba(0,0,0,.55);
+      background: var(--tile);
+    }
+
+    .loading {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 10px;
+      color: var(--muted);
+      background: rgba(7,10,15,.75);
+      pointer-events: none;
+      font-size: 13px;
+    }
+
+    .spinner {
+      width: 24px;
+      height: 24px;
+      border: 3px solid rgba(255,255,255,.16);
+      border-top-color: var(--active);
+      border-radius: 50%;
+      animation: spin .75s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .toast {
+      position: fixed;
+      top: 72px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-8px);
+      z-index: 120;
+      padding: 9px 14px;
+      background: #132235;
+      color: var(--text);
+      border: 1px solid #416086;
+      border-radius: 999px;
+      box-shadow: 0 12px 30px rgba(0,0,0,.38);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .18s ease, transform .18s ease;
+      font-size: 13px;
+    }
+
+    .toast.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.62);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+    }
+
+    .modal-backdrop.visible { display: flex; }
+
+    #gridManagerBackdrop { z-index: 100; }
+    #feedModalBackdrop { z-index: 200; }
+    #appDialogBackdrop { z-index: 300; }
+    #appDialogBackdrop .modal { z-index: 301; }
+
+    .modal {
+      width: min(520px, calc(100vw - 30px));
+      background: #111923;
+      border: 1px solid #32445c;
+      border-radius: 12px;
+      box-shadow: 0 20px 60px rgba(0,0,0,.55);
+      padding: 18px;
+    }
+
+    .modal h2 {
+      margin: 0 0 14px;
+      font-size: 18px;
+    }
+
+    .dialog-message {
+      color: var(--text);
+      line-height: 1.45;
+      font-size: 14px;
+      white-space: pre-wrap;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-bottom: 12px;
+    }
+
+    .field label {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .field input,
+    .field select,
+    .field textarea {
+      background: #0b1119;
+      border: 1px solid #314057;
+      color: var(--text);
+      border-radius: 7px;
+      min-height: 36px;
+      padding: 8px 10px;
+      outline: none;
+    }
+
+    .field textarea {
+      resize: vertical;
+      min-height: 92px;
+    }
+
+    #typeField { margin-bottom: 12px; }
+    .modal, .modal * { box-sizing: border-box; }
+    .modal select, .modal input { width: 100%; }
+
+    .detected-note {
+      font-size: 12px;
+      color: var(--muted);
+      min-height: 16px;
+      margin-top: -4px;
+      margin-bottom: 10px;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .fullscreen-tile {
+      position: fixed !important;
+      inset: 0 !important;
+      z-index: 80;
+      border-radius: 0 !important;
+      border-color: var(--active) !important;
+    }
+
+    .fullscreen-tile .hover-layer { opacity: 1; }
+
+    @media (max-width: 840px) {
+      .topbar {
+        grid-template-columns: 1fr;
+        height: auto;
+        padding: 8px;
+        gap: 8px;
+      }
+      .brand,
+      .right-controls {
+        justify-content: center;
+        min-width: 0;
+        flex-wrap: wrap;
+      }
+      .center-controls {
+        justify-content: center;
+        min-width: 0;
+        flex-wrap: nowrap;
+      }
+      .control { min-width: 130px; }
+    }
+
+    /* NewsMatrix v3.2 visual system */
+    :root {
+      --bg: #05070a;
+      --panel: #0d131a;
+      --panel-2: #131b24;
+      --panel-3: #182432;
+      --tile: #030507;
+      --tile-border: #273340;
+      --active: #6fb6ff;
+      --active-2: #2e78b7;
+      --text: #edf3f8;
+      --muted: #9ca8b4;
+      --danger: #d95c65;
+      --warn: #d7ad45;
+      --ok: #74c783;
+      --shadow: rgba(0,0,0,0.58);
+      --control-h: 62px;
+      --bezel: #111820;
+      --line: rgba(255,255,255,.09);
+      --font-ui: "IBM Plex Sans", "Aptos", "Inter", "Segoe UI", system-ui, sans-serif;
+      --font-display: "IBM Plex Sans Condensed", "Aptos Display", "Arial Narrow", "Segoe UI", sans-serif;
+      --font-mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+    }
+
+    html, body { font-family: var(--font-ui); background: radial-gradient(circle at 50% 0, #131922 0, #05070a 42%, #030405 100%); }
+
+    .topbar {
+      height: var(--control-h);
+      min-height: var(--control-h);
+      background: linear-gradient(180deg, #1a222b 0%, #101820 46%, #090d12 100%);
+      border-bottom: 1px solid #334050;
+      box-shadow: 0 1px 0 rgba(255,255,255,.08) inset, 0 5px 18px rgba(0,0,0,.62);
+      gap: 12px;
+      padding: 0 12px;
+    }
+
+    .brand { min-width: 252px; gap: 12px; }
+
+    .logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 4px;
+      background: #071019;
+      border: 1px solid #405268;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.06), 0 0 0 1px rgba(0,0,0,.55), 0 10px 20px rgba(0,0,0,.28);
+      position: relative;
+      overflow: hidden;
+    }
+    .logo::before {
+      content: "";
+      position: absolute;
+      inset: 5px;
+      background:
+        linear-gradient(#203040,#203040) 0 0/7px 7px no-repeat,
+        linear-gradient(#203040,#203040) 11px 0/7px 7px no-repeat,
+        linear-gradient(#203040,#203040) 22px 0/7px 7px no-repeat,
+        linear-gradient(#203040,#203040) 0 11px/7px 7px no-repeat,
+        linear-gradient(#73b9ff,#73b9ff) 11px 11px/7px 7px no-repeat,
+        linear-gradient(#203040,#203040) 22px 11px/7px 7px no-repeat,
+        linear-gradient(#203040,#203040) 0 22px/7px 7px no-repeat,
+        linear-gradient(#203040,#203040) 11px 22px/7px 7px no-repeat,
+        linear-gradient(#d0646c,#d0646c) 22px 22px/7px 7px no-repeat;
+      opacity: .95;
+      filter: drop-shadow(0 0 4px rgba(115,185,255,.2));
+    }
+    .logo::after {
+      content: "";
+      position: absolute;
+      left: 6px;
+      right: 6px;
+      bottom: 3px;
+      height: 2px;
+      background: #3a4a5c;
+      opacity: .7;
+    }
+
+    .title {
+      font-family: var(--font-display);
+      font-size: 21px;
+      font-weight: 800;
+      letter-spacing: .075em;
+      text-transform: uppercase;
+      line-height: 1;
+      color: #f5f8fb;
+      text-shadow: 0 1px 0 #000;
+    }
+    .version {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: .03em;
+      color: #97a7b8;
+      margin-left: 6px;
+      text-transform: none;
+      vertical-align: 2px;
+    }
+
+    .center-controls, .right-controls {
+      gap: 6px;
+      background: rgba(0,0,0,.14);
+      border: 1px solid rgba(255,255,255,.055);
+      border-radius: 9px;
+      padding: 5px;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.035);
+    }
+    .center-controls { justify-self: center; }
+    .right-controls { justify-self: end; }
+
+    .control, .btn, .icon-btn, .audio-status {
+      border-radius: 5px;
+      border: 1px solid #35465a;
+      background: linear-gradient(180deg, #1b2836 0%, #121b26 100%);
+      color: #e9f0f6;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 1px 0 rgba(0,0,0,.55);
+    }
+    .control { height: 32px; min-width: 142px; font-size: 12px; }
+    #savedGridSelect { min-width: 178px; }
+    #gridSizeSelect { min-width: 76px; width: 76px; }
+    .btn { height: 32px; min-width: auto; padding: 0 10px; font-size: 12px; letter-spacing: .01em; }
+    .btn:hover, .control:hover, .icon-btn:hover, .audio-status:hover { border-color: #6b88a9; filter: brightness(1.05); }
+    .btn.danger { background: linear-gradient(180deg, #34202a, #22131a); border-color: #60404a; color: #ffd6da; }
+    .icon-btn { width: 36px; height: 32px; font-size: 17px; }
+    .audio-status { height: 32px; font-size: 12px; min-width: 86px; }
+    .audio-dot { width: 8px; height: 8px; }
+
+
+    .center-controls { flex-wrap: nowrap; }
+    .top-action {
+      width: 34px;
+      min-width: 34px;
+      padding: 0;
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .top-action.danger {
+      background: linear-gradient(180deg, #34202a, #22131a);
+      border-color: #60404a;
+      color: #ffd6da;
+    }
+    .top-action.danger:hover { border-color: var(--danger); }
+
+    .grid {
+      gap: 7px;
+      padding: 9px;
+      background:
+        linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px) 0 0/22px 22px,
+        linear-gradient(90deg, rgba(255,255,255,.018) 1px, transparent 1px) 0 0/22px 22px,
+        #05080c;
+    }
+    .tile {
+      container-type: size;
+      background: #020405;
+      border: 1px solid #2c3743;
+      border-radius: 6px;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.025), 0 8px 18px rgba(0,0,0,.28);
+    }
+    .tile::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(255,255,255,.035), transparent 18%, transparent 76%, rgba(255,255,255,.015));
+      z-index: 2;
+    }
+    .tile.active-audio {
+      border-color: #78baff;
+      box-shadow: 0 0 0 1px rgba(111,182,255,.52), 0 0 18px rgba(111,182,255,.18), inset 0 0 0 1px rgba(255,255,255,.05);
+    }
+
+    .tile-header {
+      height: 22px;
+      line-height: 22px;
+      padding: 0 7px;
+      background: linear-gradient(180deg, rgba(26,36,46,.98), rgba(9,13,18,.96));
+      border-bottom: 1px solid rgba(255,255,255,.095);
+      color: #aab5c0;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: .01em;
+    }
+    .tile-content { top: 22px; background: radial-gradient(circle at center, #071018 0, #020405 68%); }
+    .tile-title { text-transform: none; }
+    .tile-mute-status { font-size: 9px; letter-spacing: .05em; color: #7f8d9c; }
+    .tile-volume { width: clamp(42px, 18cqw, 74px); height: 16px; }
+    .health-dot { width: 7px; height: 7px; }
+
+    .blank { background: radial-gradient(circle at center, #101922 0%, #020405 70%); }
+    .add-feed {
+      padding: clamp(6px, 1.8cqh, 10px) clamp(10px, 3cqw, 18px);
+      font-size: clamp(10px, 3cqw, 13px);
+      border-radius: 4px;
+      background: linear-gradient(180deg, #1a2938, #101820);
+      border-color: #405368;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.08);
+    }
+
+    .hover-layer { top: 22px; transition: opacity .1s ease; }
+    .tile-toolbar {
+      bottom: clamp(3px, 2cqh, 8px);
+      gap: clamp(3px, 1cqw, 6px);
+      padding: clamp(3px, 1cqh, 5px);
+      border-radius: 6px;
+      background: rgba(5,8,12,.86);
+      border-color: rgba(255,255,255,.13);
+      max-width: calc(100% - 8px);
+    }
+    .tool-btn {
+      border-radius: 4px;
+      padding: clamp(3px, 1cqh, 5px) clamp(5px, 2cqw, 9px);
+      font-size: clamp(9px, 2.2cqw, 12px);
+      line-height: 1.05;
+      background: linear-gradient(180deg, #223346, #14202d);
+      border: 1px solid rgba(255,255,255,.08);
+      white-space: nowrap;
+    }
+    @container (max-width: 260px) {
+      .tile-toolbar { left: auto; right: 4px; transform: none; bottom: 4px; }
+      .tool-btn { padding: 3px 5px; font-size: 9px; }
+    }
+    @container (max-height: 145px) {
+      .tile-toolbar { bottom: 3px; padding: 2px; }
+      .tool-btn { padding: 2px 5px; font-size: 9px; }
+      .tile-header { height: 19px; line-height: 19px; font-size: 9px; }
+      .tile-content, .hover-layer { top: 19px; }
+    }
+
+    .stream-label, .audio-label {
+      font-family: var(--font-mono);
+      font-size: clamp(10px, 3cqw, 13px);
+      border-radius: 5px;
+      background: rgba(7,10,15,.62);
+      border-color: rgba(255,255,255,.1);
+    }
+    .audio-tile {
+      gap: clamp(7px, 3cqh, 16px);
+      padding: clamp(8px, 4cqw, 20px);
+      background: radial-gradient(circle at center, #0d1a25 0%, #020405 72%);
+    }
+    .radio-icon {
+      width: clamp(30px, 14cqw, 48px);
+      height: clamp(30px, 14cqw, 48px);
+      border-radius: 6px;
+      color: #83c3ff;
+      background: rgba(111,182,255,.075);
+      border-color: rgba(111,182,255,.24);
+    }
+
+    .widget-tile {
+      position: relative;
+      padding: clamp(7px, 3.2cqw, 20px);
+      gap: clamp(3px, 1cqh, 8px);
+      background:
+        linear-gradient(135deg, rgba(111,182,255,.12), transparent 42%),
+        radial-gradient(circle at 50% 55%, rgba(111,182,255,.10), transparent 62%),
+        #03070b;
+      border: 1px solid rgba(111,182,255,.08);
+    }
+    .widget-tile::before {
+      content: "";
+      position: absolute;
+      inset: clamp(7px, 2cqw, 14px);
+      border: 1px solid rgba(255,255,255,.07);
+      border-radius: 6px;
+      pointer-events: none;
+    }
+    .widget-main {
+      font-family: var(--font-mono);
+      font-size: clamp(16px, 10cqw, 46px);
+      line-height: .98;
+      letter-spacing: -.04em;
+      max-width: 94%;
+      overflow: hidden;
+      text-overflow: clip;
+      white-space: nowrap;
+      color: #f0f6fb;
+      text-shadow: 0 0 18px rgba(111,182,255,.18);
+    }
+    .clock-widget .widget-main { font-size: clamp(14px, 9cqw, 42px); }
+    .date-widget .widget-main {
+      font-family: var(--font-display);
+      font-size: clamp(13px, 7.2cqw, 34px);
+      line-height: .95;
+      gap: .18em;
+      letter-spacing: .015em;
+      text-transform: uppercase;
+      max-width: 96%;
+    }
+    .date-widget .widget-main span:first-child { color: #ffffff; font-weight: 800; }
+    .date-widget .widget-main span:last-child { color: #b8c6d4; font-size: .58em; letter-spacing: .08em; }
+    .widget-sub {
+      font-family: var(--font-mono);
+      font-size: clamp(8px, 2cqw, 12px);
+      letter-spacing: .18em;
+      color: #7d8b99;
+    }
+    @container (max-height: 130px) {
+      .widget-sub { display: none; }
+      .clock-widget .widget-main { font-size: clamp(12px, 8cqw, 28px); }
+      .date-widget .widget-main { font-size: clamp(11px, 6cqw, 22px); }
+    }
+    @container (max-width: 220px) {
+      .clock-widget .widget-main { font-size: clamp(12px, 8.3cqw, 26px); letter-spacing: -.07em; }
+      .date-widget .widget-main { font-size: clamp(11px, 6.2cqw, 24px); }
+    }
+
+    .modal {
+      background: linear-gradient(180deg, #17202a, #0e141c);
+      border-color: #405166;
+      border-radius: 7px;
+      box-shadow: 0 24px 70px rgba(0,0,0,.66), inset 0 1px 0 rgba(255,255,255,.06);
+    }
+    .modal h2 {
+      font-family: var(--font-display);
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      font-size: 18px;
+    }
+    .field label { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .05em; font-size: 10px; }
+    .field input, .field select, .field textarea, .rich-editor {
+      background: #070c12;
+      border-color: #35465a;
+      border-radius: 5px;
+    }
+    .toast {
+      border-radius: 5px;
+      background: #101a25;
+      border-color: #587491;
+      font-family: var(--font-mono);
+    }
+
+    .startup-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 10000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 30%, #15202b 0, #06080b 48%, #020304 100%);
+      transition: opacity .28s ease, visibility .28s ease;
+    }
+    .startup-screen.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+    .startup-card { width: min(360px, 80vw); text-align: center; color: #edf3f8; }
+    .startup-logo { width: 58px; height: 58px; margin: 0 auto 16px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 6px; border: 1px solid #405268; background: #071019; border-radius: 6px; box-shadow: 0 20px 45px rgba(0,0,0,.4); }
+    .startup-logo span { background: #1f2f3f; border-radius: 2px; }
+    .startup-logo span:nth-child(5) { background: #73b9ff; box-shadow: 0 0 12px rgba(115,185,255,.48); }
+    .startup-logo span:nth-child(9) { background: #d0646c; }
+    .startup-title { font-family: var(--font-display); font-size: 25px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    .startup-subtitle { margin-top: 8px; color: #96a7b8; font-family: var(--font-mono); font-size: 12px; }
+    .startup-bar { height: 6px; margin-top: 18px; background: #0a1118; border: 1px solid #283849; border-radius: 99px; overflow: hidden; }
+    .startup-bar div { height: 100%; width: 100%; background: linear-gradient(90deg, #406c94, #73b9ff); transform-origin: left; animation: startupLoad .72s ease both; }
+    @keyframes startupLoad { from { transform: scaleX(.08); } to { transform: scaleX(1); } }
+
+    @media (max-width: 980px) {
+      .topbar { grid-template-columns: 1fr; height: auto; padding: 8px; }
+      .brand { justify-content: center; min-width: 0; }
+      .center-controls { flex-wrap: nowrap; justify-content: center; }
+      .right-controls { flex-wrap: wrap; justify-content: center; }
+    }
+
+
+    /* v3.2 toolbar repair: standard icon buttons, no wrapping */
+    .topbar {
+      grid-template-columns: auto minmax(320px, 1fr) auto;
+      flex-wrap: nowrap !important;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: thin;
+    }
+    .brand, .center-controls, .right-controls {
+      flex-wrap: nowrap !important;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .brand { flex-shrink: 0; }
+    .center-controls {
+      justify-self: center;
+      max-width: 100%;
+      overflow: visible;
+    }
+    .right-controls { flex-shrink: 0; }
+    #savedGridSelect {
+      min-width: 150px;
+      width: clamp(150px, 28vw, 240px);
+      flex: 1 1 auto;
+    }
+    .top-action {
+      width: 34px !important;
+      min-width: 34px !important;
+      max-width: 34px !important;
+      height: 32px !important;
+      padding: 0 !important;
+      flex: 0 0 34px;
+      font-size: 16px !important;
+      line-height: 1;
+      overflow: hidden;
+      text-align: center;
+      font-family: var(--font-ui);
+    }
+    #saveGridBtn, #saveAsGridBtn, #deleteGridBtn { font-size: 14px !important; }
+    #saveAsGridBtn { letter-spacing: -3px; padding-right: 3px !important; }
+    #pauseAllBtn { font-size: 18px !important; }
+    @media (max-width: 980px), (max-width: 840px) {
+      .topbar {
+        grid-template-columns: auto minmax(260px, 1fr) auto !important;
+        height: var(--control-h) !important;
+        min-height: var(--control-h) !important;
+        padding: 0 8px !important;
+        gap: 8px !important;
+      }
+      .brand { justify-content: flex-start !important; min-width: auto !important; }
+      .title { font-size: 18px; }
+      .center-controls { justify-content: center !important; }
+      .right-controls { justify-content: flex-end !important; }
+      .control { min-width: 0; }
+      #savedGridSelect { width: clamp(130px, 24vw, 200px); min-width: 130px; }
+    }
+
+
+    /* v3.3 Lucide-style toolbar icons */
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #d6dce4;
+    }
+    .icon-btn svg {
+      width: 18px;
+      height: 18px;
+      display: block;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+      pointer-events: none;
+    }
+    .icon-btn:hover { color: #ffffff; }
+    .icon-btn:active, .icon-btn.pressed { color: #ffffff; }
+    .icon-btn.danger { color: #f0c2c7; }
+    .icon-btn.danger:hover { color: #ffffff; border-color: var(--danger); }
+    .top-action { letter-spacing: 0 !important; font-family: var(--font-ui) !important; }
+    #saveGridBtn, #saveAsGridBtn, #deleteGridBtn, #pauseAllBtn { font-size: 0 !important; }
+    .right-controls { flex-wrap: nowrap !important; }
+    #pageFullscreenBtn { flex: 0 0 36px; }
+
+
+    .favorite-btn {
+      width: 34px; height: 34px; display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto;
+      border:1px solid rgba(119,148,184,.38); border-radius:8px;
+      background:linear-gradient(180deg, rgba(22,34,48,.92), rgba(10,18,28,.92));
+      color:#d6dce4; font-size:18px; line-height:1; cursor:pointer;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 1px 2px rgba(0,0,0,.3);
+    }
+    .favorite-btn:hover:not(:disabled) { color:#fff; border-color:rgba(162,193,230,.65); }
+    .favorite-btn.active { color:#ffd56b; text-shadow:0 0 10px rgba(255,213,107,.28); }
+    .favorite-btn:disabled { opacity:.36; cursor:default; }
+    .grid-manager-body { max-height:62vh; overflow:auto; display:flex; flex-direction:column; gap:16px; }
+    .manager-section h3 { margin:0 0 8px; color:#dfe8f4; font-size:12px; letter-spacing:.14em; text-transform:uppercase; }
+    .manager-row { display:grid; grid-template-columns:22px minmax(0,1fr) auto; gap:10px; align-items:center; padding:8px 0; border-top:1px solid rgba(122,146,175,.14); }
+    .manager-row[draggable="true"] { cursor: grab; }
+    .manager-row.dragging { opacity:.46; }
+    .manager-row.drop-target { background:rgba(78,161,255,.10); outline:1px solid rgba(78,161,255,.45); }
+    .manager-row.readonly { opacity:.82; }
+    .manager-row-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#e8edf5; }
+    .manager-row-main { min-width:0; }
+    .manager-star-left { border:0; background:transparent; color:#76879b; font-size:18px; line-height:1; padding:0; cursor:pointer; text-align:center; }
+    .manager-star-left.active { color:#ffd56b; text-shadow:0 0 10px rgba(255,213,107,.28); }
+    .manager-star-left:hover { color:#fff; }
+    .manager-star-left.active:hover { color:#ffe18a; }
+    .manager-row-meta { color:#8da0b4; font-size:12px; }
+    .manager-actions { display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; }
+    .manager-actions .btn { padding:6px 9px; font-size:12px; }
+    .manager-top-actions { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
+  </style>
+</head>
+<body>
+  <div id="startupScreen" class="startup-screen" aria-hidden="true">
+    <div class="startup-card">
+      <div class="startup-logo" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+      <div class="startup-title">NewsMatrix</div>
+      <div class="startup-subtitle">Loading feeds...</div>
+      <div class="startup-bar"><div></div></div>
+    </div>
+  </div>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true"></div>
+        <div class="title">NewsMatrix <span class="version">v4.7</span><span id="dirtyIndicator" class="dirty-indicator" title="Unsaved changes"></span></div>
+      </div>
+
+      <div class="center-controls">
+        <select id="savedGridSelect" class="control" title="Saved grids">
+          <option value="" disabled>Choose Saved Grid</option>
+        </select>
+        <button id="favoriteGridBtn" class="favorite-btn" title="Favorite current grid" aria-label="Favorite current grid" disabled>☆</button>
+        <button id="newGridBtn" class="icon-btn top-action" title="New Grid" aria-label="New Grid"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg></button>
+        <button id="saveGridBtn" class="icon-btn top-action" title="Save Grid" aria-label="Save Grid"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.8a2 2 0 0 0-.6-1.4l-3.8-3.8A2 2 0 0 0 15.2 3Z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg></button>
+        <button id="saveAsGridBtn" class="icon-btn top-action" title="Save As" aria-label="Save As"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7"/><path d="M7 3v5h8"/><path d="M7 21v-8h5"/><path d="M16 19h6"/><path d="M19 16v6"/><path d="M18 3.8 20.2 6A2.7 2.7 0 0 1 21 8v4"/></svg></button>
+        <button id="refreshAllBtn" class="icon-btn top-action" title="Refresh All" aria-label="Refresh All"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.2 6.5L3 16"/><path d="M3 21v-5h5"/><path d="M3 12A9 9 0 0 1 18.2 5.5L21 8"/><path d="M21 3v5h-5"/></svg></button>
+        <button id="pauseAllBtn" class="icon-btn top-action" title="Pause/Resume All" aria-label="Pause/Resume All"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg></button>
+        <button id="deleteGridBtn" class="icon-btn top-action danger" title="Delete selected saved grid" aria-label="Delete selected saved grid"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button>
+      </div>
+
+      <div class="right-controls">
+        <select id="gridSizeSelect" class="control" title="Grid size">
+          <option value="2">2 × 2</option>
+          <option value="3">3 × 3</option>
+          <option value="4">4 × 4</option>
+          <option value="5">5 × 5</option>
+        </select>
+        <button id="pageFullscreenBtn" class="icon-btn" title="Fullscreen NewsMatrix" aria-label="Fullscreen NewsMatrix"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+        <button id="audioStatus" class="audio-status" title="Press M or click to mute/unmute" type="button">
+          <span class="audio-dot"></span>
+          <span id="audioStatusText">Muted</span>
+        </button>
+      </div>
+    </header>
+
+    <main id="grid" class="grid" aria-label="NewsMatrix grid"></main>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <div id="appDialogBackdrop" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal app-dialog">
+      <h2 id="appDialogTitle">NewsMatrix</h2>
+      <div id="appDialogMessage" class="dialog-message"></div>
+      <div id="appDialogInputWrap" class="field" style="display:none; margin-top:12px;">
+        <label id="appDialogInputLabel" for="appDialogInput">Value</label>
+        <input id="appDialogInput" type="text" />
+      </div>
+      <div id="appDialogActions" class="modal-actions"></div>
+    </div>
+  </div>
+
+
+  <div id="gridManagerBackdrop" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal app-dialog">
+      <h2>Grid Manager</h2>
+      <div class="manager-top-actions">
+        <button id="importGridBtn" class="btn" type="button">Import...</button>
+        <button id="backupGridsBtn" class="btn" type="button">Backup All...</button>
+        <button id="restoreGridsBtn" class="btn" type="button">Restore Backup...</button>
+      </div>
+      <div id="gridManagerBody" class="grid-manager-body"></div>
+      <input id="gridImportInput" type="file" accept=".nmatrix,.json,application/json" style="display:none" />
+      <div class="modal-actions">
+        <button id="closeGridManagerBtn" class="btn" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="feedModalBackdrop" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <h2 id="feedModalTitle">Add Feed</h2>
+
+      <div class="field">
+        <label for="commonFeeds">Common Feeds</label>
+        <select id="commonFeeds">
+          <option value="">Choose a common feed...</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="feedName">Feed Name</label>
+        <input id="feedName" type="text" placeholder="Example: CBS News LA" />
+      </div>
+
+      <div class="field" id="urlField">
+        <label for="feedUrl">Feed URL</label>
+        <input id="feedUrl" type="url" placeholder="https://..." />
+      </div>
+
+      <div class="field" id="textField" style="display:none;">
+        <label for="feedText">Text</label>
+        <div class="rich-toolbar no-tile-drag">
+          <button type="button" class="rich-btn" data-cmd="bold"><b>B</b></button>
+          <button type="button" class="rich-btn" data-cmd="italic"><i>I</i></button>
+          <button type="button" class="rich-btn" data-cmd="underline"><u>U</u></button>
+          <button type="button" class="rich-btn" data-cmd="insertUnorderedList">• List</button>
+          <button type="button" class="rich-btn" data-cmd="insertOrderedList">1. List</button>
+          <button type="button" class="rich-btn" data-cmd="createLink">Link</button>
+        </div>
+        <div id="feedText" class="rich-editor" contenteditable="true" spellcheck="true" data-placeholder="Type note text here..."></div>
+      </div>
+
+      <div class="field" id="typeField">
+          <label for="feedType">Feed Type</label>
+          <select id="feedType">
+            <option value="video">Video URL</option>
+            <option value="audio">Audio URL</option>
+            <option value="pls">PLS Audio</option>
+            <option value="m3u">M3U Audio</option>
+            <option value="hls">HLS Stream</option>
+            <option value="dash">DASH / MPD</option>
+            <option value="youtube">YouTube</option>
+            <option value="image">Image URL</option>
+            <option value="text">Text</option>
+          </select>
+      </div>
+
+      <div id="detectedNote" class="detected-note"></div>
+
+      <div class="modal-actions">
+        <button id="cancelFeedBtn" class="btn" type="button">Cancel</button>
+        <button id="addFeedBtn" class="btn" type="button">Add</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <script src="https://cdn.dashjs.org/latest/dash.all.min.js"></script>
+  <script>
+    /* NewsMatrix v4.7 - Dialog Enter/Escape handling; favorites disabled for unsaved grids */
+    const VERSION = '4.7';
+    const STORAGE_KEY = 'newsmatrix.v2.savedGrids';
+    const CURRENT_KEY = 'newsmatrix.v2.currentGrid';
+    const FAVORITES_KEY = 'newsmatrix.v4.favoriteGrids';
+    const GRID_ORDER_KEY = 'newsmatrix.v4.userGridOrder';
+    const FEEDS_URL = 'feeds.json';
+    const GRIDS_URL = 'grids.json';
+
+    const feedTypes = {
+      video: 'Video URL',
+      audio: 'Direct Audio',
+      pls: 'PLS Audio',
+      m3u: 'M3U Audio',
+      hls: 'HLS Stream',
+      dash: 'DASH / MPD',
+      youtube: 'YouTube',
+      image: 'Image URL',
+      text: 'Text',
+      clock: 'Clock',
+      date: 'Date'
+    };
+
+
+    const ICONS = {
+      newGrid: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg>',
+      save: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.8a2 2 0 0 0-.6-1.4l-3.8-3.8A2 2 0 0 0 15.2 3Z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>',
+      saveAs: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7"/><path d="M7 3v5h8"/><path d="M7 21v-8h5"/><path d="M16 19h6"/><path d="M19 16v6"/><path d="M18 3.8 20.2 6A2.7 2.7 0 0 1 21 8v4"/></svg>',
+      refresh: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.2 6.5L3 16"/><path d="M3 21v-5h5"/><path d="M3 12A9 9 0 0 1 18.2 5.5L21 8"/><path d="M21 3v5h-5"/></svg>',
+      pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>',
+      play: '<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="7 4 20 12 7 20 7 4"/></svg>',
+      trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
+      fullscreen: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>'
+    };
+
+    function setButtonIcon(id, iconName) {
+      const button = document.getElementById(id);
+      if (button && ICONS[iconName]) button.innerHTML = ICONS[iconName];
+    }
+
+    let commonFeeds = [
+      { id: 'widget-clock', category: 'Widgets', name: 'Clock', url: '', type: 'clock' },
+      { id: 'widget-date', category: 'Widgets', name: 'Date', url: '', type: 'date' },
+      { id: 'fox-la', category: 'Los Angeles', name: 'FOX Los Angeles', url: 'https://www.youtube.com/watch?v=8u8pQ_uLGjo', type: 'youtube' },
+      { id: 'abc7-la', category: 'Los Angeles', name: 'ABC7 Los Angeles', url: 'https://www.youtube.com/watch?v=s3iVFJoxrYc', type: 'youtube' },
+      { id: 'ktla-simulcast', category: 'Los Angeles', name: 'KTLA Simulcast', url: 'https://stream.revma.ihrhls.com/zc6927', type: 'hls' },
+
+      { id: 'abc-news-live', category: 'National', name: 'ABC News Live', url: 'https://www.youtube.com/watch?v=iipR5yUp36o', type: 'youtube' },
+      { id: 'cbs-news-247', category: 'National', name: 'CBS News 24/7', url: 'https://www.youtube.com/watch?v=zvMSZFgWYBA', type: 'youtube' },
+      { id: 'nbc-news-now', category: 'National', name: 'NBC News NOW', url: 'https://www.youtube.com/watch?v=wlCTayPHEqU', type: 'youtube' },
+      { id: 'reuters', category: 'National', name: 'Reuters', url: 'https://www.youtube.com/watch?v=PguiKaxV24M', type: 'youtube' },
+      { id: 'bloomberg-tv', category: 'National', name: 'Bloomberg Television', url: 'https://www.youtube.com/watch?v=QB5BNdBFujE', type: 'youtube' },
+      { id: 'livenow-fox', category: 'National', name: 'LiveNOW from FOX', url: 'https://www.youtube.com/watch?v=C96oohpWBGw', type: 'youtube' },
+
+      { id: 'sky-news', category: 'International', name: 'Sky News', url: 'https://www.youtube.com/watch?v=YDvsBbKfLPA', type: 'youtube' },
+      { id: 'dw-news', category: 'International', name: 'DW News', url: 'https://www.youtube.com/watch?v=LuKwFajn37U', type: 'youtube' },
+      { id: 'france24-en', category: 'International', name: 'France 24 English', url: 'https://www.youtube.com/watch?v=HvZt-nh9sGg', type: 'youtube' },
+      { id: 'aljazeera-en', category: 'International', name: 'Al Jazeera English', url: 'https://www.youtube.com/watch?v=gCNeDWCI0vo', type: 'youtube' },
+      { id: 'nhk-world', category: 'International', name: 'NHK World Japan', url: 'https://www.youtube.com/watch?v=f0lYkdA-Gtw', type: 'youtube' },
+      { id: 'wion', category: 'International', name: 'WION', url: 'https://www.youtube.com/watch?v=vfszY1JYbMc', type: 'youtube' },
+
+      { id: 'kabc-radio', category: 'Radio', name: 'KABC Radio', url: 'https://playerservices.streamtheworld.com/pls/KABCAM.pls', type: 'pls' },
+      { id: 'knx-radio', category: 'Radio', name: 'KNX Radio', url: 'https://live.amperwave.net/playlist/audacy-knxammp3-imc.m3u', type: 'm3u' },
+      { id: 'bbc-world-service', category: 'Radio', name: 'BBC World Service', url: 'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/dash/nonuk/pc_hd_abr_v2/cfsgc/bbc_world_service_news_internet.mpd', type: 'dash' },
+      { id: 'kvta-ventura', category: 'Radio', name: 'KVTA Ventura', url: 'https://live.amperwave.net/direct/townsquare-kmndammp3-ibc3.mp3', type: 'audio' },
+      { id: 'kcrw', category: 'Radio', name: 'KCRW', url: 'https://streams.kcrw.com/kcrw_aac', type: 'audio' }
+    ];
+
+
+
+    let defaultGridTemplates = [
+      { id: 'los-angeles-news', name: 'Los Angeles News', gridSize: 3, tiles: ['fox-la','abc7-la','ktla-simulcast','kabc-radio','knx-radio','kcrw',null,null,null] },
+      { id: 'international-news', name: 'International News', gridSize: 3, tiles: ['sky-news','dw-news','france24-en','aljazeera-en','nhk-world','wion',null,null,null] },
+      { id: 'national-news', name: 'National News', gridSize: 3, tiles: ['abc-news-live','cbs-news-247','nbc-news-now','reuters','bloomberg-tv','livenow-fox',null,null,null] }
+    ];
+
+    const youtubeChannelMap = {
+      '@ABCNews': 'UCBi2mrWuNuyYy4gbM6fU18Q',
+      '@CBSNews': 'UC8p1vwvWtl6T73JiExfWs1g',
+      '@NBCNews': 'UCeY0bbntWzzVIaj2z3QigXg',
+      '@Reuters': 'UChqUTb7kYRX8-EiaN3XFrSQ',
+      '@markets': 'UCIALMKvObZNtJ6AmdCLP7Lg',
+      '@LiveNOWFOX': 'UCJg9wBPyKMNA5sRDnvzmkdg',
+      '@SkyNews': 'UCoMdktPbSTixAyNGwb-UYkQ',
+      '@dwnews': 'UCknLrEdhRCp1aegoMqRaCZg',
+      '@FRANCE24English': 'UCQfwfsi5VrQ8yKZ-UWmAEFg',
+      '@aljazeeraenglish': 'UCNye-wNBqNL5ZzHSJj3l8Bg',
+      '@NHKWORLDJAPAN': 'UCsPEjw8F2nQDtmUKPFNF7_A',
+      '@WION': 'UC_gUM8rL-Lrg6O3adPW9K1g'
+    };
+
+    let state = {
+      gridSize: 2,
+      tiles: [],
+      selectedGridName: '',
+      selectedGridRef: '',
+      activeAudioIndex: null,
+      globalMuted: false,
+      lastActiveAudioIndex: null,
+      fullscreenIndex: null,
+      pausedAll: false
+    };
+
+    let hlsInstances = {};
+    let dashInstances = {};
+    let modalTileIndex = null;
+    let selectedWidgetType = null;
+    let userOverrodeType = false;
+    let draggedIndex = null;
+    let dragGhost = null;
+    let appDialogResolver = null;
+    let tileIntervals = {};
+
+    const grid = document.getElementById('grid');
+    const savedGridSelect = document.getElementById('savedGridSelect');
+    const gridSizeSelect = document.getElementById('gridSizeSelect');
+    const audioStatus = document.getElementById('audioStatus');
+    const audioStatusText = document.getElementById('audioStatusText');
+    const feedModalBackdrop = document.getElementById('feedModalBackdrop');
+    const commonFeedsSelect = document.getElementById('commonFeeds');
+    const feedNameInput = document.getElementById('feedName');
+    const feedUrlInput = document.getElementById('feedUrl');
+    const feedTypeSelect = document.getElementById('feedType');
+    const detectedNote = document.getElementById('detectedNote');
+    const urlField = document.getElementById('urlField');
+    const textField = document.getElementById('textField');
+    const feedTextInput = document.getElementById('feedText');
+    const toast = document.getElementById('toast');
+    const appDialogBackdrop = document.getElementById('appDialogBackdrop');
+    const appDialogTitle = document.getElementById('appDialogTitle');
+    const appDialogMessage = document.getElementById('appDialogMessage');
+    const appDialogActions = document.getElementById('appDialogActions');
+    const appDialogInputWrap = document.getElementById('appDialogInputWrap');
+    const appDialogInputLabel = document.getElementById('appDialogInputLabel');
+    const appDialogInput = document.getElementById('appDialogInput');
+    const dirtyIndicator = document.getElementById('dirtyIndicator');
+    const pauseAllBtn = document.getElementById('pauseAllBtn');
+    const feedModalTitle = document.getElementById('feedModalTitle');
+    const favoriteGridBtn = document.getElementById('favoriteGridBtn');
+    const gridManagerBackdrop = document.getElementById('gridManagerBackdrop');
+    const gridManagerBody = document.getElementById('gridManagerBody');
+    const gridImportInput = document.getElementById('gridImportInput');
+    let toastTimer = null;
+
+    function blankTile() {
+      return null;
+    }
+
+    async function init() {
+      await loadExternalCatalogs();
+      populateCommonFeeds();
+      loadSavedGridList();
+      if (!loadCurrentGrid()) setGridSize(2, true);
+      bindEvents();
+      render();
+      updateFavoriteButton();
+    }
+
+    async function loadExternalCatalogs() {
+      try {
+        const response = await fetch(FEEDS_URL, { cache: 'no-store' });
+        if (response.ok) {
+          const data = await response.json();
+          const feeds = Array.isArray(data) ? data : data.feeds;
+          if (Array.isArray(feeds) && feeds.length) commonFeeds = feeds.filter(f => f && f.name && f.type);
+        }
+      } catch (_) {}
+      try {
+        const response = await fetch(GRIDS_URL, { cache: 'no-store' });
+        if (response.ok) {
+          const data = await response.json();
+          const grids = Array.isArray(data) ? data : data.grids;
+          if (Array.isArray(grids) && grids.length) defaultGridTemplates = grids.filter(g => g && g.id && g.name);
+        }
+      } catch (_) {}
+    }
+
+    function bindEvents() {
+      document.getElementById('newGridBtn').addEventListener('click', () => newGrid());
+      document.getElementById('saveGridBtn').addEventListener('click', saveGrid);
+      document.getElementById('saveAsGridBtn').addEventListener('click', saveGridAs);
+      document.getElementById('refreshAllBtn').addEventListener('click', refreshAllFeeds);
+      document.getElementById('pauseAllBtn').addEventListener('click', togglePauseAll);
+      document.getElementById('deleteGridBtn').addEventListener('click', () => deleteSelectedGrid());
+      if (favoriteGridBtn) favoriteGridBtn.addEventListener('click', toggleCurrentFavorite);
+      document.getElementById('closeGridManagerBtn').addEventListener('click', closeGridManager);
+      document.getElementById('importGridBtn').addEventListener('click', () => openImportFile(false));
+      document.getElementById('backupGridsBtn').addEventListener('click', exportAllUserGrids);
+      document.getElementById('restoreGridsBtn').addEventListener('click', () => openImportFile(true));
+      gridImportInput.addEventListener('change', handleGridImportFile);
+      document.getElementById('pageFullscreenBtn').addEventListener('click', togglePageFullscreen);
+      audioStatus.addEventListener('click', toggleGlobalMute);
+      document.addEventListener('pointerdown', handleButtonPressed, true);
+      document.addEventListener('pointerup', clearButtonPressed, true);
+      document.addEventListener('pointercancel', clearButtonPressed, true);
+
+      savedGridSelect.addEventListener('mousedown', () => {
+        // Let selecting the already-loaded grid act as a revert to the saved version.
+        if (state.selectedGridRef && savedGridSelect.value === state.selectedGridRef) {
+          savedGridSelect.dataset.revertCandidate = state.selectedGridRef;
+          savedGridSelect.value = '';
+        }
+      });
+
+      savedGridSelect.addEventListener('change', () => {
+        handleSavedGridSelection(savedGridSelect.value);
+      });
+
+      gridSizeSelect.addEventListener('change', () => {
+        setGridSize(Number(gridSizeSelect.value), false);
+        saveCurrentGrid();
+        render();
+      });
+
+      document.querySelector('.brand').addEventListener('click', showAboutDialog);
+      document.body.tabIndex = -1;
+      window.addEventListener('keydown', handleGlobalKeydown, true);
+
+      commonFeedsSelect.addEventListener('change', applyCommonFeed);
+      feedUrlInput.addEventListener('input', autoDetectType);
+      feedTypeSelect.addEventListener('change', () => {
+        userOverrodeType = true;
+        selectedWidgetType = null;
+        updateTypeFields();
+      });
+      document.getElementById('cancelFeedBtn').addEventListener('click', closeModal);
+      document.getElementById('addFeedBtn').addEventListener('click', addFeedFromModal);
+      document.querySelectorAll('.rich-btn').forEach(btn => btn.addEventListener('click', handleRichCommand));
+      feedModalBackdrop.addEventListener('click', (event) => {
+        if (event.target === feedModalBackdrop) closeModal();
+      });
+      appDialogBackdrop.addEventListener('click', (event) => {
+        if (event.target === appDialogBackdrop) closeAppDialog(null);
+      });
+      window.addEventListener('beforeunload', saveCurrentGrid);
+    }
+
+
+    function handleButtonPressed(event) {
+      const button = event.target.closest('button, .btn, .icon-btn, .audio-status, .tool-btn');
+      if (!button || button.disabled) return;
+      button.classList.add('pressed');
+    }
+
+    function clearButtonPressed() {
+      document.querySelectorAll('.pressed').forEach(el => el.classList.remove('pressed'));
+    }
+
+    function showToast(message) {
+      if (!toast) return;
+      toast.textContent = message;
+      toast.classList.add('visible');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('visible'), 1800);
+    }
+
+
+
+
+    function handleGlobalKeydown(event) {
+      const key = event.key;
+
+      // Dialogs always get first chance at Enter/Escape, even when an input is focused.
+      if (appDialogBackdrop?.classList.contains('visible')) {
+        if (key === 'Escape') {
+          event.preventDefault();
+          closeAppDialog(null);
+          return;
+        }
+        if (key === 'Enter') {
+          event.preventDefault();
+          const primary = appDialogActions.querySelector('button.primary, button:last-child');
+          primary?.click();
+          return;
+        }
+      }
+
+      if (feedModalBackdrop?.classList.contains('visible')) {
+        if (key === 'Escape') {
+          event.preventDefault();
+          closeModal();
+          return;
+        }
+        const target = event.target;
+        const tag = target?.tagName?.toLowerCase?.();
+        const richTextEditing = target?.isContentEditable || target?.closest?.('[contenteditable="true"]');
+        if (key === 'Enter' && tag !== 'textarea' && !richTextEditing) {
+          event.preventDefault();
+          document.getElementById('addFeedBtn')?.click();
+          return;
+        }
+      }
+
+      if (gridManagerBackdrop?.classList.contains('visible') && key === 'Escape') {
+        event.preventDefault();
+        closeGridManager();
+        return;
+      }
+
+      if (isTypingIntoForm(event)) return;
+      const lower = key.toLowerCase();
+      if (lower === 'm') {
+        event.preventDefault();
+        toggleGlobalMute();
+      } else if (key === 'Escape') {
+        event.preventDefault();
+        if (appDialogBackdrop?.classList.contains('visible')) {
+          closeAppDialog(null);
+        } else if (feedModalBackdrop?.classList.contains('visible')) {
+          closeModal();
+        } else if (gridManagerBackdrop?.classList.contains('visible')) {
+          closeGridManager();
+        } else {
+          exitFullscreenTile();
+        }
+      } else if (lower === 'f') {
+        event.preventDefault();
+        togglePageFullscreen();
+      } else if (lower === 'r') {
+        event.preventDefault();
+        refreshAllFeeds();
+      } else if (key === ' ' || key === 'Spacebar') {
+        event.preventDefault();
+        togglePauseAll();
+      } else if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(key)) {
+        event.preventDefault();
+        moveActiveSelection(key);
+      }
+    }
+
+    function moveActiveSelection(key) {
+      const count = state.gridSize * state.gridSize;
+      if (!count) return;
+      let index = typeof state.activeAudioIndex === 'number' ? state.activeAudioIndex : findFirstOccupiedTile();
+      if (index === null) index = 0;
+      const row = Math.floor(index / state.gridSize);
+      const col = index % state.gridSize;
+      let nextRow = row;
+      let nextCol = col;
+      if (key === 'ArrowLeft') nextCol = Math.max(0, col - 1);
+      if (key === 'ArrowRight') nextCol = Math.min(state.gridSize - 1, col + 1);
+      if (key === 'ArrowUp') nextRow = Math.max(0, row - 1);
+      if (key === 'ArrowDown') nextRow = Math.min(state.gridSize - 1, row + 1);
+      const nextIndex = nextRow * state.gridSize + nextCol;
+      if (state.tiles[nextIndex]) activateAudio(nextIndex);
+      else {
+        state.activeAudioIndex = nextIndex;
+        syncAudioState();
+        saveCurrentGrid();
+      }
+    }
+
+    function findFirstOccupiedTile() {
+      const idx = state.tiles.findIndex(feed => Boolean(feed));
+      return idx >= 0 ? idx : null;
+    }
+
+    function openGridManager() { renderGridManager(); gridManagerBackdrop.classList.add('visible'); }
+    function closeGridManager() {
+      gridManagerBackdrop.classList.remove('visible');
+      // Restore the dropdown to the currently loaded grid after closing Grid Manager.
+      loadSavedGridList();
+      savedGridSelect.value = state.selectedGridRef || '';
+    }
+
+    function getUserGridOrder(saved = getSavedGrids()) {
+      let order = [];
+      try { order = JSON.parse(localStorage.getItem(GRID_ORDER_KEY)) || []; } catch (_) { order = []; }
+      const names = Object.keys(saved);
+      const known = order.filter(name => Object.prototype.hasOwnProperty.call(saved, name));
+      const missing = names.filter(name => !known.includes(name)).sort((a, b) => a.localeCompare(b));
+      return [...known, ...missing];
+    }
+
+    function setUserGridOrder(order) {
+      try { localStorage.setItem(GRID_ORDER_KEY, JSON.stringify(order)); } catch (_) {}
+    }
+
+    function normalizeUserGridOrder(saved = getSavedGrids()) {
+      const order = getUserGridOrder(saved);
+      setUserGridOrder(order);
+      return order;
+    }
+
+    function getDefaultGridById(id) {
+      return defaultGridTemplates.find(g => String(g.id) === String(id)) || null;
+    }
+
+    function getGridEntryByRef(ref) {
+      const saved = getSavedGrids();
+      if (ref && ref.startsWith('user:')) {
+        const name = ref.slice(5);
+        const data = saved[name];
+        if (!data) return null;
+        return { ref, type: 'user', name, label: name, gridSize: Number(data.gridSize) || 2, data };
+      }
+      if (ref && ref.startsWith('default:')) {
+        const id = ref.slice(8);
+        const data = getDefaultGridById(id);
+        if (!data) return null;
+        return { ref, type: 'default', name: data.name, label: data.name, gridSize: Number(data.gridSize || data.size) || 3, data };
+      }
+      return null;
+    }
+
+    function renderFavoriteRow(entry) {
+      const kind = entry.type === 'user' ? 'My Grid' : 'Default Grid';
+      return `<div class="manager-row favorite-manager-row" draggable="true" data-favorite-ref="${escapeAttr(entry.ref)}">
+        <button class="manager-star-left active" title="Remove from favorites" aria-label="Remove from favorites" data-manager="unfavorite" data-ref="${escapeAttr(entry.ref)}">★</button>
+        <div class="manager-row-main">
+          <div>
+            <div class="manager-row-title">${escapeHtml(entry.label)}</div>
+            <div class="manager-row-meta">${entry.gridSize}×${entry.gridSize} ${kind}</div>
+          </div>
+        </div>
+        <div class="manager-actions"></div>
+      </div>`;
+    }
+
+    function renderUserGridRow(name, isFavorite) {
+      const saved = getSavedGrids();
+      const data = saved[name] || {};
+      return `<div class="manager-row user-manager-row" draggable="true" data-grid-name="${escapeAttr(name)}">
+        <button class="manager-star-left ${isFavorite ? 'active' : ''}" title="${isFavorite ? 'Remove from favorites' : 'Add to favorites'}" aria-label="${isFavorite ? 'Remove from favorites' : 'Add to favorites'}" data-manager="toggle-user-favorite" data-name="${escapeAttr(name)}">${isFavorite ? '★' : '☆'}</button>
+        <div class="manager-row-main">
+          <div>
+            <div class="manager-row-title">${escapeHtml(name)}</div>
+            <div class="manager-row-meta">${Number(data.gridSize) || 2}×${Number(data.gridSize) || 2} My Grid</div>
+          </div>
+        </div>
+        <div class="manager-actions">
+          <button class="btn" data-manager="rename-user" data-name="${escapeAttr(name)}">Rename</button>
+          <button class="btn" data-manager="duplicate-user" data-name="${escapeAttr(name)}">Duplicate</button>
+          <button class="btn" data-manager="export-user" data-name="${escapeAttr(name)}">Export</button>
+          <button class="btn danger" data-manager="delete-user" data-name="${escapeAttr(name)}">Delete</button>
+        </div>
+      </div>`;
+    }
+
+
+    function renderDefaultGridManagerRow(grid, isFavorite) {
+      const gridSize = Number(grid.gridSize || grid.size) || 3;
+      const ref = 'default:' + grid.id;
+      return `<div class="manager-row default-manager-row" data-default-grid-id="${escapeAttr(grid.id)}">
+        <button class="manager-star-left ${isFavorite ? 'active' : ''}" title="${isFavorite ? 'Remove from favorites' : 'Add to favorites'}" aria-label="${isFavorite ? 'Remove from favorites' : 'Add to favorites'}" data-manager="toggle-default-favorite" data-ref="${escapeAttr(ref)}">${isFavorite ? '★' : '☆'}</button>
+        <div class="manager-row-main">
+          <div>
+            <div class="manager-row-title">${escapeHtml(grid.name)}</div>
+            <div class="manager-row-meta">${gridSize}×${gridSize} Default Grid</div>
+          </div>
+        </div>
+        <div class="manager-actions"></div>
+      </div>`;
+    }
+
+    function renderGridManager() {
+      const saved = getSavedGrids();
+      const order = normalizeUserGridOrder(saved);
+      const favoriteRefs = getFavoriteGridRefs();
+      const favorites = favoriteRefs.map(getGridEntryByRef).filter(Boolean);
+      const favoriteRows = favorites.map(renderFavoriteRow).join('') || '<div class="dialog-message">No favorite grids yet. Use the stars below or the toolbar star to add one.</div>';
+      const myRows = order.map(name => renderUserGridRow(name, favoriteRefs.includes('user:' + name))).join('') || '<div class="dialog-message">No user grids saved yet.</div>';
+      const defaultRows = defaultGridTemplates.slice().sort((a, b) => a.name.localeCompare(b.name)).map(grid => renderDefaultGridManagerRow(grid, favoriteRefs.includes('default:' + grid.id))).join('') || '<div class="dialog-message">No default grids available.</div>';
+      gridManagerBody.innerHTML = `<div class="manager-section"><h3>Favorites</h3>${favoriteRows}</div><div class="manager-section"><h3>My Grids</h3>${myRows}</div><div class="manager-section"><h3>Default</h3>${defaultRows}</div>`;
+      gridManagerBody.querySelectorAll('button[data-manager]').forEach(btn => btn.addEventListener('click', handleGridManagerAction));
+      wireGridManagerDrag();
+    }
+
+    function wireGridManagerDrag() {
+      let dragName = null;
+      let dragFavoriteRef = null;
+
+      gridManagerBody.querySelectorAll('.user-manager-row[draggable="true"]').forEach(row => {
+        row.addEventListener('dragstart', event => {
+          if (event.target.closest('button')) { event.preventDefault(); return; }
+          dragName = row.dataset.gridName;
+          row.classList.add('dragging');
+          try { event.dataTransfer.setData('text/plain', dragName); event.dataTransfer.effectAllowed = 'move'; } catch (_) {}
+        });
+        row.addEventListener('dragend', () => { row.classList.remove('dragging'); dragName = null; gridManagerBody.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target')); });
+        row.addEventListener('dragover', event => {
+          if (!dragName || dragName === row.dataset.gridName) return;
+          event.preventDefault();
+          row.classList.add('drop-target');
+        });
+        row.addEventListener('dragleave', () => row.classList.remove('drop-target'));
+        row.addEventListener('drop', event => {
+          event.preventDefault();
+          row.classList.remove('drop-target');
+          const targetName = row.dataset.gridName;
+          const sourceName = dragName || event.dataTransfer.getData('text/plain');
+          if (!sourceName || !targetName || sourceName === targetName) return;
+          const saved = getSavedGrids();
+          const order = getUserGridOrder(saved);
+          const from = order.indexOf(sourceName);
+          const to = order.indexOf(targetName);
+          if (from < 0 || to < 0) return;
+          order.splice(from, 1);
+          order.splice(to, 0, sourceName);
+          setUserGridOrder(order);
+          loadSavedGridList();
+          renderGridManager();
+          showToast('Grid order updated.');
+        });
+      });
+
+      gridManagerBody.querySelectorAll('.favorite-manager-row[draggable="true"]').forEach(row => {
+        row.addEventListener('dragstart', event => {
+          if (event.target.closest('button')) { event.preventDefault(); return; }
+          dragFavoriteRef = row.dataset.favoriteRef;
+          row.classList.add('dragging');
+          try { event.dataTransfer.setData('text/plain', dragFavoriteRef); event.dataTransfer.effectAllowed = 'move'; } catch (_) {}
+        });
+        row.addEventListener('dragend', () => { row.classList.remove('dragging'); dragFavoriteRef = null; gridManagerBody.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target')); });
+        row.addEventListener('dragover', event => {
+          if (!dragFavoriteRef || dragFavoriteRef === row.dataset.favoriteRef) return;
+          event.preventDefault();
+          row.classList.add('drop-target');
+        });
+        row.addEventListener('dragleave', () => row.classList.remove('drop-target'));
+        row.addEventListener('drop', event => {
+          event.preventDefault();
+          row.classList.remove('drop-target');
+          const targetRef = row.dataset.favoriteRef;
+          const sourceRef = dragFavoriteRef || event.dataTransfer.getData('text/plain');
+          if (!sourceRef || !targetRef || sourceRef === targetRef) return;
+          const refs = getFavoriteGridRefs();
+          const from = refs.indexOf(sourceRef);
+          const to = refs.indexOf(targetRef);
+          if (from < 0 || to < 0) return;
+          refs.splice(from, 1);
+          refs.splice(to, 0, sourceRef);
+          setFavoriteGridRefs(refs);
+          loadSavedGridList();
+          renderGridManager();
+          showToast('Favorite order updated.');
+        });
+      });
+    }
+
+    async function handleGridManagerAction(event) {
+      const btn = event.currentTarget;
+      const action = btn.dataset.manager;
+      const name = btn.dataset.name;
+      const ref = btn.dataset.ref;
+      const saved = getSavedGrids();
+
+      if (action === 'unfavorite') {
+        if (ref) removeFavoriteRef(ref);
+        loadSavedGridList();
+        renderGridManager();
+        updateFavoriteButton();
+        showToast('Removed from favorites.');
+        return;
+      }
+
+      if (action === 'toggle-user-favorite') {
+        if (!name || !saved[name]) { await appAlert('Choose a valid grid from My Grids.'); return; }
+        const userRef = 'user:' + name;
+        const refs = getFavoriteGridRefs();
+        const idx = refs.indexOf(userRef);
+        if (idx >= 0) refs.splice(idx, 1); else refs.push(userRef);
+        setFavoriteGridRefs(refs);
+        loadSavedGridList();
+        renderGridManager();
+        updateFavoriteButton();
+        showToast(idx >= 0 ? 'Removed from favorites.' : 'Added to favorites.');
+        return;
+      }
+
+      if (action === 'toggle-default-favorite') {
+        if (!ref || !ref.startsWith('default:') || !getGridEntryByRef(ref)) { await appAlert('Choose a valid Default grid.'); return; }
+        const refs = getFavoriteGridRefs();
+        const idx = refs.indexOf(ref);
+        if (idx >= 0) refs.splice(idx, 1); else refs.push(ref);
+        setFavoriteGridRefs(refs);
+        loadSavedGridList();
+        renderGridManager();
+        updateFavoriteButton();
+        showToast(idx >= 0 ? 'Removed from favorites.' : 'Added to favorites.');
+        return;
+      }
+
+      if (!name || !saved[name]) { await appAlert('Choose a valid grid from My Grids.'); return; }
+
+      if (action === 'export-user') {
+        const ok = await appConfirm(`Export "${name}" as a .nmatrix file?`, 'Export Grid', ['Cancel', 'Export']);
+        if (!ok) return;
+        exportOneGrid(name, saved[name]);
+      }
+
+      if (action === 'delete-user') {
+        const ok = await appConfirm(`Delete saved grid "${name}"?`, 'Delete Saved Grid', ['Cancel', 'Delete']);
+        if (!ok) return;
+        delete saved[name];
+        setSavedGrids(saved);
+        const order = getUserGridOrder(saved).filter(n => n !== name);
+        setUserGridOrder(order);
+        removeFavoriteRef('user:' + name);
+        if (state.selectedGridName === name && state.selectedGridRef === 'user:' + name) { state.selectedGridName = ''; state.selectedGridRef = ''; }
+        loadSavedGridList(); renderGridManager(); saveCurrentGrid(); showToast('Grid deleted.');
+      }
+
+      if (action === 'rename-user') {
+        const next = await appPrompt('Rename grid:', name, 'Rename Grid');
+        if (!next || !next.trim() || next.trim() === name) return;
+        const clean = next.trim();
+        if (saved[clean]) { await appAlert('A grid with that name already exists.'); return; }
+        saved[clean] = saved[name]; delete saved[name]; setSavedGrids(saved);
+        const order = getUserGridOrder(saved).map(n => n === name ? clean : n);
+        if (!order.includes(clean)) order.push(clean);
+        setUserGridOrder(order);
+        replaceFavoriteRef('user:' + name, 'user:' + clean);
+        if (state.selectedGridName === name && state.selectedGridRef === 'user:' + name) { state.selectedGridName = clean; state.selectedGridRef = 'user:' + clean; }
+        loadSavedGridList(); renderGridManager(); saveCurrentGrid(); showToast('Grid renamed.');
+      }
+
+      if (action === 'duplicate-user') {
+        const next = await appPrompt('Duplicate grid as:', `${name} Copy`, 'Duplicate Grid');
+        if (!next || !next.trim()) return;
+        const clean = next.trim();
+        if (saved[clean]) { await appAlert('A grid with that name already exists.'); return; }
+        saved[clean] = JSON.parse(JSON.stringify(saved[name])); setSavedGrids(saved);
+        const order = getUserGridOrder(saved); if (!order.includes(clean)) order.push(clean); setUserGridOrder(order);
+        loadSavedGridList(); renderGridManager(); showToast('Grid duplicated.');
+      }
+    }
+
+    async function exportOneGrid(name, data) { downloadJson(`${safeFileName(name)}.nmatrix`, { format:'newsmatrix-grid', appVersion:VERSION, name, grid:data }); }
+    async function exportAllUserGrids() {
+      const ok = await appConfirm('Export a backup of all My Grids?', 'Backup All Grids', ['Cancel', 'Backup']);
+      if (!ok) return;
+      downloadJson('NewsMatrix_Backup.nmatrix', { format:'newsmatrix-grid-backup', appVersion:VERSION, grids:getSavedGrids(), order:getUserGridOrder() });
+    }
+    let importAsBackup = false;
+    async function openImportFile(asBackup) {
+      const ok = await appConfirm(asBackup ? 'Choose a NewsMatrix backup file to restore?' : 'Choose a NewsMatrix grid file to import?', asBackup ? 'Restore Backup' : 'Import Grid', ['Cancel', asBackup ? 'Choose File' : 'Choose File']);
+      if (!ok) return;
+      importAsBackup = asBackup === true; gridImportInput.value = ''; gridImportInput.click();
+    }
+    function handleGridImportFile(event) {
+      const file = event.target.files && event.target.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async () => { try { const payload = JSON.parse(reader.result); if (importAsBackup || payload.format === 'newsmatrix-grid-backup') await importGridBackup(payload); else await importSingleGrid(payload); } catch (_) { await appAlert('Could not import that grid file.'); } };
+      reader.readAsText(file);
+    }
+    async function importSingleGrid(payload) {
+      const gridData = payload.grid || payload;
+      const name = String(payload.name || gridData.name || 'Imported Grid').trim();
+      if (!gridData || !Array.isArray(gridData.tiles)) { await appAlert('This file does not contain a valid NewsMatrix grid.'); return; }
+      const proceed = await appConfirm(`Import grid "${name}"?`, 'Import Grid', ['Cancel', 'Import']);
+      if (!proceed) return;
+      const saved = getSavedGrids(); let finalName = name;
+      if (saved[finalName]) {
+        const choice = await showAppDialog({ title:'Import Grid', message:`A grid named "${finalName}" already exists.`, buttons:[{label:'Cancel',value:'cancel'},{label:'Overwrite',value:'overwrite'},{label:'Import as Copy',value:'rename'}] });
+        if (choice === 'cancel' || choice === null) return;
+        if (choice === 'rename') { const entered = await appPrompt('Import grid as:', `${finalName} Imported`, 'Import Grid'); if (!entered || !entered.trim()) return; finalName = entered.trim(); }
+      }
+      saved[finalName] = { version:VERSION, gridSize:Number(gridData.gridSize) || 2, tiles:scrubUnsupportedFeeds(gridData.tiles) };
+      setSavedGrids(saved);
+      const order = getUserGridOrder(saved); if (!order.includes(finalName)) order.push(finalName); setUserGridOrder(order);
+      loadSavedGridList(); renderGridManager(); showToast('Grid imported.');
+    }
+    async function importGridBackup(payload) {
+      const incoming = payload.grids;
+      if (!incoming || typeof incoming !== 'object') { await appAlert('This file does not contain a valid NewsMatrix backup.'); return; }
+      const choice = await showAppDialog({ title:'Restore Backup', message:'Merge backup with existing grids or replace all My Grids?', buttons:[{label:'Cancel',value:'cancel'},{label:'Merge',value:'merge'},{label:'Replace',value:'replace', danger:true}] });
+      if (choice === 'cancel' || choice === null) return;
+      const current = choice === 'replace' ? {} : getSavedGrids();
+      Object.keys(incoming).forEach(name => { current[name] = incoming[name]; });
+      setSavedGrids(current);
+      if (Array.isArray(payload.order)) {
+        const importedNames = Object.keys(incoming);
+        const existingOrder = choice === 'replace' ? [] : getUserGridOrder(current).filter(name => !importedNames.includes(name));
+        setUserGridOrder([...existingOrder, ...payload.order.filter(name => Object.prototype.hasOwnProperty.call(current, name))]);
+      } else normalizeUserGridOrder(current);
+      loadSavedGridList(); renderGridManager(); showToast('Backup restored.');
+    }
+    function downloadJson(filename, payload) {
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type:'application/json' });
+      const url = URL.createObjectURL(blob); const a = document.createElement('a');
+      a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    function safeFileName(name) { return String(name || 'NewsMatrix Grid').replace(/[^a-z0-9\-_ ]+/gi, '').trim().replace(/\s+/g, '_') || 'NewsMatrix_Grid'; }
+    function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])); }
+    function escapeAttr(value) { return escapeHtml(value).replace(/`/g, '&#96;'); }
+
+    async function showAboutDialog() {
+      await showAppDialog({
+        title: 'About NewsMatrix',
+        message: 'NewsMatrix is a lightweight local news-monitoring console for arranging live video, radio streams, notes, clocks, and date widgets into saved grids. It runs entirely in your browser and stores grids locally.',
+        buttons: [{ label: 'OK', value: true, primary: true }]
+      });
+    }
+
+    function showAppDialog({ title = 'NewsMatrix', message = '', input = false, inputLabel = 'Name', inputValue = '', buttons = [{ label: 'OK', value: true, primary: true }] }) {
+      return new Promise(resolve => {
+        appDialogResolver = resolve;
+        appDialogTitle.textContent = title;
+        appDialogMessage.textContent = message;
+        appDialogActions.innerHTML = '';
+        appDialogInputWrap.style.display = input ? '' : 'none';
+        appDialogInputLabel.textContent = inputLabel;
+        appDialogInput.value = inputValue;
+        buttons.forEach(spec => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn' + (spec.primary ? ' primary' : '') + (spec.danger ? ' danger' : '');
+          btn.textContent = spec.label;
+          btn.addEventListener('click', () => closeAppDialog(input ? { button: spec.value, input: appDialogInput.value } : spec.value));
+          appDialogActions.appendChild(btn);
+        });
+        appDialogBackdrop.classList.add('visible');
+        setTimeout(() => input ? appDialogInput.focus() : appDialogActions.querySelector('button')?.focus(), 0);
+      });
+    }
+
+    function closeAppDialog(value) {
+      if (!appDialogBackdrop) return;
+      appDialogBackdrop.classList.remove('visible');
+      const resolver = appDialogResolver;
+      appDialogResolver = null;
+      if (resolver) resolver(value);
+    }
+
+    async function appAlert(message, title = 'NewsMatrix') {
+      await showAppDialog({ title, message, buttons: [{ label: 'OK', value: true }] });
+    }
+
+    async function appConfirm(message, title = 'NewsMatrix', labels = ['Cancel', 'OK']) {
+      const result = await showAppDialog({
+        title,
+        message,
+        buttons: [{ label: labels[0], value: false }, { label: labels[1], value: true }]
+      });
+      return result === true;
+    }
+
+    async function appPrompt(message, defaultValue = '', title = 'NewsMatrix') {
+      const result = await showAppDialog({
+        title,
+        message,
+        input: true,
+        inputLabel: message,
+        inputValue: defaultValue,
+        buttons: [{ label: 'Cancel', value: false }, { label: 'OK', value: true }]
+      });
+      if (!result || result.button !== true) return null;
+      return result.input;
+    }
+
+    function isTypingIntoForm(event) {
+      const tag = event.target.tagName.toLowerCase();
+      return tag === 'input' || tag === 'textarea' || tag === 'select';
+    }
+
+    function populateCommonFeeds() {
+      commonFeedsSelect.innerHTML = '<option value="">Choose a common feed...</option>';
+      const byCategory = commonFeeds.reduce((acc, feed, index) => {
+        const category = feed.category || 'Other';
+        if (!acc[category]) acc[category] = [];
+        acc[category].push({ feed, index });
+        return acc;
+      }, {});
+
+      Object.keys(byCategory).forEach(category => {
+        const group = document.createElement('optgroup');
+        group.label = category;
+        byCategory[category].forEach(({ feed, index }) => {
+          const option = document.createElement('option');
+          option.value = String(index);
+          option.textContent = `${feed.name} (${feedTypes[feed.type]})`;
+          group.appendChild(option);
+        });
+        commonFeedsSelect.appendChild(group);
+      });
+    }
+
+
+    async function handleRichCommand(event) {
+      event.preventDefault();
+      const cmd = event.currentTarget.dataset.cmd;
+      feedTextInput.focus();
+      if (cmd === 'createLink') {
+        const url = await appPrompt('Link URL:', '', 'Add Link');
+        if (!url) return;
+        document.execCommand('createLink', false, url);
+      } else {
+        document.execCommand(cmd, false, null);
+      }
+    }
+
+    function sanitizeRichText(html) {
+      const template = document.createElement('template');
+      template.innerHTML = html || '';
+      const allowed = new Set(['B','STRONG','I','EM','U','A','UL','OL','LI','P','DIV','BR']);
+      const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_ELEMENT);
+      const remove = [];
+      while (walker.nextNode()) {
+        const el = walker.currentNode;
+        if (!allowed.has(el.tagName)) {
+          remove.push(el);
+          continue;
+        }
+        [...el.attributes].forEach(attr => {
+          if (el.tagName === 'A' && attr.name.toLowerCase() === 'href') {
+            const href = attr.value.trim();
+            if (/^(https?:|mailto:)/i.test(href)) {
+              el.setAttribute('target', '_blank');
+              el.setAttribute('rel', 'noopener noreferrer');
+              return;
+            }
+          }
+          el.removeAttribute(attr.name);
+        });
+      }
+      remove.forEach(el => el.replaceWith(...el.childNodes));
+      return template.innerHTML;
+    }
+
+    function applyCommonFeed() {
+      const index = commonFeedsSelect.value;
+      if (index === '') return;
+      const feed = commonFeeds[Number(index)];
+      feedNameInput.value = feed.name;
+      feedUrlInput.value = feed.url;
+
+      if (feed.type === 'clock' || feed.type === 'date') {
+        selectedWidgetType = feed.type;
+      } else {
+        selectedWidgetType = null;
+        feedTypeSelect.value = feed.type;
+      }
+
+      userOverrodeType = false;
+      updateTypeFields();
+      detectedNote.textContent = `Common feed selected: ${feedTypes[feed.type]}.`;
+    }
+
+    function getSavedGrids() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function setSavedGrids(saved) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+    }
+
+    function saveCurrentGrid() {
+      const current = {
+        version: VERSION,
+        gridSize: state.gridSize,
+        tiles: state.tiles,
+        selectedGridName: state.selectedGridName || '',
+        selectedGridRef: state.selectedGridRef || '',
+        activeAudioIndex: state.activeAudioIndex,
+        lastActiveAudioIndex: state.lastActiveAudioIndex,
+        globalMuted: state.globalMuted,
+        pausedAll: state.pausedAll === true
+      };
+      try { localStorage.setItem(CURRENT_KEY, JSON.stringify(current)); } catch (_) {}
+      updateDirtyIndicator();
+    }
+
+    function loadCurrentGrid() {
+      try {
+        const current = JSON.parse(localStorage.getItem(CURRENT_KEY));
+        if (!current || !current.gridSize || !Array.isArray(current.tiles)) return false;
+        state.gridSize = Number(current.gridSize) || 2;
+        state.tiles = scrubUnsupportedFeeds(normalizeTiles(current.tiles || [], state.gridSize * state.gridSize));
+        state.selectedGridName = current.selectedGridName || '';
+        state.selectedGridRef = current.selectedGridRef || (state.selectedGridName ? 'user:' + state.selectedGridName : '');
+        state.activeAudioIndex = typeof current.activeAudioIndex === 'number' ? current.activeAudioIndex : null;
+        state.lastActiveAudioIndex = typeof current.lastActiveAudioIndex === 'number' ? current.lastActiveAudioIndex : null;
+        state.globalMuted = current.globalMuted === true;
+        state.pausedAll = current.pausedAll === true;
+        gridSizeSelect.value = String(state.gridSize);
+        if (state.selectedGridRef) savedGridSelect.value = state.selectedGridRef;
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function makeGridOption(value, label, favorite = false) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = favorite ? `★ ${label}` : label;
+      return option;
+    }
+
+    function appendGridGroup(label, entries) {
+      if (!entries.length) return;
+      const group = document.createElement('optgroup');
+      group.label = label;
+      entries.forEach(entry => group.appendChild(makeGridOption(entry.value, entry.label, entry.favorite)));
+      savedGridSelect.appendChild(group);
+    }
+
+    function loadSavedGridList() {
+      const saved = getSavedGrids();
+      const favorites = getFavoriteGridRefs();
+      const current = state.selectedGridRef || (savedGridSelect.value === '__grid_manager__' ? '' : savedGridSelect.value);
+      savedGridSelect.innerHTML = '';
+      savedGridSelect.appendChild(makeGridOption('', 'Choose Saved Grid'));
+      savedGridSelect.options[0].disabled = true;
+      savedGridSelect.appendChild(makeGridOption('__grid_manager__', 'Grid Manager...'));
+      const userEntries = getUserGridOrder(saved).map(name => ({ value: `user:${name}`, label: name, favorite: favorites.includes(`user:${name}`) }));
+      const defaultEntries = defaultGridTemplates.slice().sort((a, b) => a.name.localeCompare(b.name)).map(g => ({ value: `default:${g.id}`, label: g.name, favorite: favorites.includes(`default:${g.id}`) }));
+      const all = [...userEntries, ...defaultEntries];
+      const favEntries = favorites.map(ref => all.find(entry => entry.value === ref)).filter(Boolean);
+      appendGridGroup('Favorites', favEntries);
+      appendGridGroup('My Grids', userEntries);
+      appendGridGroup('Default', defaultEntries);
+      if (current && [...savedGridSelect.options].some(opt => opt.value === current)) savedGridSelect.value = current;
+      else savedGridSelect.value = '';
+      updateFavoriteButton();
+    }
+
+    function handleSavedGridSelection(value) {
+      if (!value) return;
+      if (value === '__grid_manager__') {
+        savedGridSelect.value = state.selectedGridRef || '';
+        openGridManager();
+        return;
+      }
+      if (value.startsWith('user:')) return loadGrid(value.slice(5));
+      if (value.startsWith('default:')) return loadDefaultGrid(value.slice(8));
+    }
+
+    async function newGrid() {
+      if (isDirty()) {
+        const choice = await showAppDialog({
+          title: 'Unsaved Changes',
+          message: 'Save changes before creating a new grid?',
+          buttons: [
+            { label: 'Cancel', value: 'cancel' },
+            { label: 'Discard', value: 'discard', danger: true },
+            { label: 'Save', value: 'save' },
+            { label: 'Save As...', value: 'saveas' }
+          ]
+        });
+        if (choice === 'cancel' || choice === null) return;
+        if (choice === 'save') {
+          const saved = await saveGrid();
+          if (!saved) return;
+        }
+        if (choice === 'saveas') {
+          const saved = await saveGridAs();
+          if (!saved) return;
+        }
+      }
+      const currentMuted = state.globalMuted;
+      state.selectedGridName = '';
+      state.selectedGridRef = '';
+      savedGridSelect.value = '';
+      state.activeAudioIndex = null;
+      state.lastActiveAudioIndex = null;
+      state.globalMuted = currentMuted;
+      state.pausedAll = false;
+      setGridSize(2, true);
+      saveCurrentGrid();
+      render();
+    }
+
+    async function saveGrid() {
+      if (!state.selectedGridName || (state.selectedGridRef && state.selectedGridRef.startsWith('default:'))) {
+        return await saveGridAs();
+      }
+      writeSavedGrid(state.selectedGridName);
+      return true;
+    }
+
+    async function saveGridAs() {
+      const name = await appPrompt('Save grid as:', state.selectedGridName || '', 'Save As');
+      if (!name || !name.trim()) return false;
+      const cleanName = name.trim();
+      const saved = getSavedGrids();
+      if (saved[cleanName]) {
+        const overwrite = await appConfirm('A saved grid with this name already exists. Overwrite?', 'Overwrite Saved Grid', ['No', 'Overwrite']);
+        if (!overwrite) return false;
+      }
+      writeSavedGrid(cleanName);
+      return true;
+    }
+
+    function writeSavedGrid(cleanName) {
+      const saved = getSavedGrids();
+      saved[cleanName] = {
+        version: VERSION,
+        gridSize: state.gridSize,
+        tiles: state.tiles
+      };
+      setSavedGrids(saved);
+      state.selectedGridName = cleanName;
+      state.selectedGridRef = 'user:' + cleanName;
+      loadSavedGridList();
+      savedGridSelect.value = state.selectedGridRef;
+      saveCurrentGrid();
+      showToast('Grid saved.');
+    }
+
+    function loadGrid(name) {
+      const saved = getSavedGrids();
+      const data = saved[name];
+      if (!data) return;
+      const currentMuted = state.globalMuted;
+      const currentPaused = state.pausedAll === true;
+      state.gridSize = Number(data.gridSize) || 2;
+      state.tiles = scrubUnsupportedFeeds(normalizeTiles(data.tiles || [], state.gridSize * state.gridSize));
+      state.selectedGridName = name;
+      state.selectedGridRef = 'user:' + name;
+      state.globalMuted = currentMuted;
+      state.pausedAll = currentPaused;
+      state.activeAudioIndex = findFirstPlayableTile();
+      state.lastActiveAudioIndex = state.activeAudioIndex;
+      gridSizeSelect.value = String(state.gridSize);
+      saveCurrentGrid();
+      render();
+      try { savedGridSelect.blur(); document.body.focus(); } catch (_) {}
+    }
+
+    function feedById(id) { return commonFeeds.find(f => f.id === id) || null; }
+    function cloneFeedForTile(feed) {
+      if (!feed) return null;
+      const { id, category, verified, lastVerified, ...tile } = feed;
+      if (isVolumeCapable(tile.type) && typeof tile.volume !== 'number') tile.volume = 0.5;
+      return { ...tile };
+    }
+    function gridTemplateToSavedData(template) {
+      const size = Number(template.gridSize || template.size) || 3;
+      const count = size * size;
+      const tiles = (template.tiles || []).slice(0, count).map(item => {
+        if (!item) return null;
+        if (typeof item === 'string') return cloneFeedForTile(feedById(item));
+        if (typeof item === 'object') return cloneFeedForTile(item);
+        return null;
+      });
+      while (tiles.length < count) tiles.push(null);
+      return { version: VERSION, gridSize: size, tiles };
+    }
+    function loadDefaultGrid(id) {
+      const template = defaultGridTemplates.find(g => g.id === id);
+      if (!template) return;
+      const currentMuted = state.globalMuted;
+      const currentPaused = state.pausedAll === true;
+      const data = gridTemplateToSavedData(template);
+      state.gridSize = Number(data.gridSize) || 3;
+      state.tiles = scrubUnsupportedFeeds(normalizeTiles(data.tiles || [], state.gridSize * state.gridSize));
+      state.selectedGridName = template.name;
+      state.selectedGridRef = 'default:' + id;
+      state.globalMuted = currentMuted;
+      state.pausedAll = currentPaused;
+      state.activeAudioIndex = findFirstPlayableTile();
+      state.lastActiveAudioIndex = state.activeAudioIndex;
+      gridSizeSelect.value = String(state.gridSize);
+      savedGridSelect.value = state.selectedGridRef;
+      saveCurrentGrid();
+      render();
+      updateFavoriteButton();
+      try { savedGridSelect.blur(); document.body.focus(); } catch (_) {}
+    }
+    function getFavoriteGridRefs() { try { return JSON.parse(localStorage.getItem(FAVORITES_KEY)) || []; } catch (_) { return []; } }
+    function setFavoriteGridRefs(refs) { localStorage.setItem(FAVORITES_KEY, JSON.stringify([...new Set(refs)])); }
+    function removeFavoriteRef(ref) { setFavoriteGridRefs(getFavoriteGridRefs().filter(item => item !== ref)); }
+    function replaceFavoriteRef(oldRef, newRef) { setFavoriteGridRefs(getFavoriteGridRefs().map(item => item === oldRef ? newRef : item)); }
+    function toggleCurrentFavorite() {
+      const ref = state.selectedGridRef;
+      if (!ref || isDirty()) return;
+      const refs = getFavoriteGridRefs();
+      const idx = refs.indexOf(ref);
+      if (idx >= 0) refs.splice(idx, 1); else refs.push(ref);
+      setFavoriteGridRefs(refs);
+      loadSavedGridList();
+      savedGridSelect.value = ref;
+      updateFavoriteButton();
+    }
+    function updateFavoriteButton() {
+      if (!favoriteGridBtn) return;
+      const ref = state.selectedGridRef;
+      const dirty = isDirty();
+      const enabled = !!ref && !dirty;
+      favoriteGridBtn.disabled = !enabled;
+      const active = enabled && getFavoriteGridRefs().includes(ref);
+      favoriteGridBtn.classList.toggle('active', active);
+      favoriteGridBtn.textContent = active ? '★' : '☆';
+      if (!ref) favoriteGridBtn.title = 'Load a saved grid to favorite it';
+      else if (dirty) favoriteGridBtn.title = 'Save or revert changes before favoriting this grid';
+      else favoriteGridBtn.title = active ? 'Remove from Favorites' : 'Add to Favorites';
+    }
+
+    async function deleteSelectedGrid() {
+      const value = savedGridSelect.value;
+      if (!value || !value.startsWith('user:')) {
+        await appAlert('Choose one of My Grids to delete. Default grids cannot be deleted here.');
+        return;
+      }
+      const name = value.slice(5);
+      const confirmed = await appConfirm(`Delete saved grid "${name}"?`, 'Delete Saved Grid', ['Cancel', 'Delete']);
+      if (!confirmed) return;
+      const saved = getSavedGrids();
+      delete saved[name];
+      setSavedGrids(saved);
+      state.selectedGridName = '';
+      state.selectedGridRef = '';
+      savedGridSelect.value = '';
+      loadSavedGridList();
+      updateDirtyIndicator();
+      showToast('Saved grid deleted.');
+    }
+
+    function normalizeTiles(tiles, count) {
+      const result = tiles.slice(0, count);
+      while (result.length < count) result.push(blankTile());
+      return result;
+    }
+
+    function scrubUnsupportedFeeds(tiles) {
+      return tiles.map(feed => {
+        if (!feed) return null;
+        if (feed.type === 'webpage') return null;
+        return feed;
+      });
+    }
+
+    function remapIndex(index, oldSize, newSize) {
+      if (typeof index !== 'number' || index < 0) return null;
+      const row = Math.floor(index / oldSize);
+      const col = index % oldSize;
+      if (row >= newSize || col >= newSize) return null;
+      return row * newSize + col;
+    }
+
+    function setGridSize(size, reset) {
+      const oldSize = state.gridSize || size;
+      const oldTiles = Array.isArray(state.tiles) ? state.tiles.slice() : [];
+      state.gridSize = size;
+      const count = size * size;
+      if (reset) {
+        state.tiles = Array(count).fill(null);
+      } else {
+        const next = Array(count).fill(null);
+        oldTiles.forEach((feed, oldIndex) => {
+          const row = Math.floor(oldIndex / oldSize);
+          const col = oldIndex % oldSize;
+          if (row < size && col < size) next[row * size + col] = feed || null;
+        });
+        state.activeAudioIndex = remapIndex(state.activeAudioIndex, oldSize, size);
+        state.lastActiveAudioIndex = remapIndex(state.lastActiveAudioIndex, oldSize, size);
+        state.tiles = next;
+      }
+      gridSizeSelect.value = String(size);
+    }
+
+
+    function findFirstPlayableTile() {
+      const idx = state.tiles.findIndex(feed => feed && isVolumeCapable(feed.type));
+      return idx >= 0 ? idx : null;
+    }
+
+    function refreshAllFeeds() {
+      render();
+      showToast('All feeds refreshed.');
+    }
+
+    function togglePauseAll() {
+      state.pausedAll = !state.pausedAll;
+      if (state.pausedAll) pauseAllMedia();
+      else render();
+      saveCurrentGrid();
+      updatePauseAllButton();
+      updateHealthIndicators();
+      showToast(state.pausedAll ? 'All feeds paused.' : 'Feeds resumed.');
+    }
+
+    function pauseAllMedia() {
+      document.querySelectorAll('video, audio').forEach(media => {
+        try { media.pause(); } catch (_) {}
+      });
+      document.querySelectorAll('iframe').forEach(frame => postYouTubeCommand(frame, 'pauseVideo'));
+    }
+
+    function updatePauseAllButton() {
+      if (pauseAllBtn) {
+        pauseAllBtn.innerHTML = state.pausedAll ? ICONS.play : ICONS.pause;
+        pauseAllBtn.title = state.pausedAll ? 'Resume All' : 'Pause All';
+        pauseAllBtn.setAttribute('aria-label', state.pausedAll ? 'Resume All' : 'Pause All');
+      }
+    }
+
+    function comparableTiles(tiles) {
+      return (tiles || []).map(feed => {
+        if (!feed) return null;
+        const copy = { ...feed };
+        delete copy.health;
+        return copy;
+      });
+    }
+
+    function isDirty() {
+      if (!state.selectedGridRef) return state.tiles.some(Boolean);
+      if (state.selectedGridRef.startsWith('default:')) {
+        const template = defaultGridTemplates.find(g => g.id === state.selectedGridRef.slice(8));
+        if (!template) return state.tiles.some(Boolean);
+        const data = gridTemplateToSavedData(template);
+        return JSON.stringify({ gridSize: state.gridSize, tiles: comparableTiles(state.tiles) }) !== JSON.stringify({ gridSize: data.gridSize, tiles: comparableTiles(data.tiles) });
+      }
+      if (!state.selectedGridName) return state.tiles.some(Boolean);
+      const saved = getSavedGrids()[state.selectedGridName];
+      if (!saved) return state.tiles.some(Boolean);
+      return JSON.stringify({ gridSize: state.gridSize, tiles: comparableTiles(state.tiles) }) !== JSON.stringify({ gridSize: saved.gridSize, tiles: comparableTiles(saved.tiles) });
+    }
+
+    function updateDirtyIndicator() {
+      const dirty = isDirty();
+      if (dirtyIndicator) dirtyIndicator.classList.toggle('dirty', dirty);
+      if (savedGridSelect) {
+        savedGridSelect.classList.toggle('dirty', dirty);
+        savedGridSelect.title = dirty ? 'Unsaved changes. Choose the current saved grid again to revert.' : 'Saved grids';
+      }
+      updateFavoriteButton();
+    }
+
+    function updateHealthIndicators() {
+      document.querySelectorAll('.tile').forEach(tile => {
+        const dot = tile.querySelector('.health-dot');
+        if (!dot) return;
+        const index = Number(tile.dataset.index);
+        const feed = state.tiles[index];
+        let health = feed && feed.health ? feed.health : 'paused';
+        if (health === 'ready') health = 'paused';
+        if (tile.classList.contains('tile-error')) health = 'error';
+        else if (state.pausedAll) health = 'paused';
+        else if (tile.querySelector('.loading')) health = 'loading';
+        else if (state.activeAudioIndex === index && !shouldMute(index) && isVolumeCapable(feed && feed.type)) health = 'playing';
+        dot.className = 'health-dot';
+        dot.classList.add(health);
+      });
+      updatePauseAllButton();
+      updateDirtyIndicator();
+    }
+
+
+    function setFeedHealth(index, health) {
+      if (index == null || index < 0 || index >= state.tiles.length) return;
+      const feed = state.tiles[index];
+      if (feed) feed.health = health;
+      const tile = grid.querySelector(`.tile[data-index="${index}"]`);
+      if (!tile) return;
+      const dot = tile.querySelector('.health-dot');
+      if (!dot) return;
+      dot.className = 'health-dot';
+      dot.classList.add(health === 'ready' ? 'paused' : (health || 'paused'));
+    }
+
+    function render() {
+      cleanupHls();
+      cleanupTileIntervals();
+      grid.innerHTML = '';
+      grid.style.gridTemplateColumns = `repeat(${state.gridSize}, minmax(0, 1fr))`;
+      grid.style.gridTemplateRows = `repeat(${state.gridSize}, minmax(0, 1fr))`;
+
+      state.tiles.forEach((feed, index) => {
+        const tile = buildTileShell(index);
+        const content = tile.querySelector('.tile-content');
+
+        if (state.activeAudioIndex === index) {
+          tile.classList.add('active-audio');
+        }
+
+        if (!feed) {
+          renderBlankTile(content, index);
+        } else {
+          renderFeedTile(content, feed, index);
+        }
+
+        grid.appendChild(tile);
+      });
+
+      syncAudioState();
+      updateHealthIndicators();
+    }
+
+    function buildTileShell(index) {
+      const tile = document.createElement('section');
+      tile.className = 'tile';
+      tile.dataset.index = index;
+      tile.draggable = false;
+      tile.title = 'Click to select. Drag to move. Double-click for fullscreen.';
+      tile.addEventListener('click', (event) => {
+        if (shouldIgnoreTileGesture(event)) return;
+        activateAudio(Number(event.currentTarget.dataset.index));
+      });
+      tile.addEventListener('dblclick', (event) => {
+        if (shouldIgnoreTileGesture(event)) return;
+        event.stopPropagation();
+        const idx = Number(event.currentTarget.dataset.index);
+        if (state.fullscreenIndex === idx) exitFullscreenTile();
+        else fullscreenTile(idx);
+      });
+      tile.addEventListener('wheel', handleTileWheel, { passive: false });
+      tile.addEventListener('dragover', handleDragOver);
+      tile.addEventListener('drop', handleDrop);
+      tile.addEventListener('dragleave', () => tile.classList.remove('drop-target'));
+
+      const header = document.createElement('div');
+      header.className = 'tile-header';
+      header.draggable = false;
+      header.title = 'Click to select. Drag to move. Double-click for fullscreen.';
+
+      const statusDot = document.createElement('span');
+      statusDot.className = 'health-dot paused';
+
+      const title = document.createElement('div');
+      title.className = 'tile-title';
+      title.draggable = false;
+      const feed = state.tiles[index];
+      title.textContent = feed ? (feed.name || '(Unnamed Feed)') : 'Add feed...';
+
+      const headerRight = document.createElement('div');
+      headerRight.className = 'tile-header-right';
+
+      if (feed && isVolumeCapable(feed.type)) {
+        const slider = document.createElement('input');
+        slider.className = 'tile-volume no-tile-drag';
+        slider.type = 'range';
+        slider.min = '0';
+        slider.max = '100';
+        slider.step = '1';
+        slider.value = String(Math.round(getFeedVolume(feed) * 100));
+        slider.title = 'Tile volume';
+        slider.draggable = false;
+        const stopSliderEvent = event => {
+          event.stopPropagation();
+          if (event.type === 'dragstart') event.preventDefault();
+        };
+        ['click', 'mousedown', 'mousemove', 'mouseup', 'pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'touchend', 'dragstart'].forEach(type => {
+          slider.addEventListener(type, stopSliderEvent);
+        });
+        slider.addEventListener('input', event => {
+          event.stopPropagation();
+          const idx = Number(event.currentTarget.closest('.tile').dataset.index);
+          if (state.tiles[idx]) state.tiles[idx].volume = Number(event.currentTarget.value) / 100;
+          syncAudioState();
+          saveCurrentGrid();
+        });
+        slider.addEventListener('change', event => {
+          event.stopPropagation();
+          const idx = Number(event.currentTarget.closest('.tile').dataset.index);
+          if (state.tiles[idx]) state.tiles[idx].volume = Number(event.currentTarget.value) / 100;
+          syncAudioState();
+          saveCurrentGrid();
+        });
+        headerRight.appendChild(slider);
+      }
+
+      const muteStatus = document.createElement('div');
+      muteStatus.className = 'tile-mute-status';
+      muteStatus.textContent = feed ? 'Muted' : '';
+      headerRight.appendChild(muteStatus);
+
+      if (feed) header.appendChild(statusDot);
+      header.appendChild(title);
+      header.appendChild(headerRight);
+      tile.appendChild(header);
+
+      const content = document.createElement('div');
+      content.className = 'tile-content';
+      content.title = 'Click to select. Drag to move. Double-click for fullscreen.';
+      tile.appendChild(content);
+
+      return tile;
+    }
+
+    function shouldIgnoreTileGesture(event) {
+      return Boolean(event.target.closest('button, input, select, textarea, .tool-btn, .modal, .no-tile-drag'));
+    }
+
+
+
+    function handleTileWheel(event) {
+      if (shouldIgnoreTileGesture(event)) return;
+      const tile = event.currentTarget;
+      const index = Number(tile.dataset.index);
+      const feed = state.tiles[index];
+      if (state.activeAudioIndex !== index) return;
+      if (!feed || !isVolumeCapable(feed.type)) return;
+      event.preventDefault();
+      const step = event.deltaY < 0 ? 0.05 : -0.05;
+      feed.volume = Math.max(0, Math.min(1, getFeedVolume(feed) + step));
+      const slider = tile.querySelector('.tile-volume');
+      if (slider) slider.value = String(Math.round(feed.volume * 100));
+      syncAudioState();
+      saveCurrentGrid();
+    }
+
+    function renderTileAt(index) {
+      const tile = grid.querySelector(`.tile[data-index="${index}"]`);
+      if (!tile) return;
+      cleanupHls(index);
+      cleanupTileInterval(index);
+      const fresh = buildTileShell(index);
+      const feed = state.tiles[index];
+      const content = fresh.querySelector('.tile-content');
+      if (!feed) renderBlankTile(content, index);
+      else renderFeedTile(content, feed, index);
+      tile.replaceWith(fresh);
+      syncAudioState();
+      updateHealthIndicators();
+    }
+
+    function renderBlankTile(tile, index) {
+      const blank = document.createElement('div');
+      blank.className = 'blank';
+      const button = document.createElement('button');
+      button.className = 'add-feed no-tile-drag';
+      button.draggable = false;
+      button.textContent = 'Add Feed';
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        openAddFeedModal(index);
+      });
+      blank.appendChild(button);
+      tile.appendChild(blank);
+    }
+
+    function renderFeedTile(tile, feed, index) {
+      setFeedHealth(index, 'loading');
+      showLoading(tile);
+      try {
+        if (feed.type === 'video') renderVideo(tile, feed, index);
+        else if (feed.type === 'audio') renderAudio(tile, feed, index);
+        else if (feed.type === 'pls') renderPls(tile, feed, index);
+        else if (feed.type === 'm3u') renderM3u(tile, feed, index);
+        else if (feed.type === 'hls') renderHls(tile, feed, index);
+        else if (feed.type === 'dash') renderDash(tile, feed, index);
+        else if (feed.type === 'youtube') renderYouTube(tile, feed, index);
+        else if (feed.type === 'image') renderImage(tile, feed);
+        else if (feed.type === 'text') renderText(tile, feed, index);
+        else if (feed.type === 'clock') renderClock(tile, feed, index);
+        else if (feed.type === 'date') renderDate(tile, feed, index);
+        else renderError(tile, 'Unsupported media type.');
+      } catch (error) {
+        renderError(tile, 'Unable to load content.');
+      }
+      addClickCatcher(tile, index);
+      addHoverControls(tile, feed, index);
+    }
+
+
+    function addRadioIcon(wrapper) {
+      const icon = document.createElement('div');
+      icon.className = 'radio-icon';
+      icon.innerHTML = '<svg viewBox="0 0 64 64" width="34" height="34" aria-hidden="true"><path d="M32 9v14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="M19 52h26L32 23 19 52Z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/><path d="M24 39h16M21 47h22" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M19 19c-6 4-10 11-10 19M45 19c6 4 10 11 10 19M24 25c-3 3-5 7-5 12M40 25c3 3 5 7 5 12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity=".75"/></svg>';
+      icon.title = 'Audio feed';
+      wrapper.appendChild(icon);
+    }
+
+    function showLoading(tile) {
+      clearLoading(tile);
+      const loading = document.createElement('div');
+      loading.className = 'loading';
+      loading.innerHTML = '<div class="spinner"></div><div>Loading...</div>';
+      tile.appendChild(loading);
+    }
+
+    function clearLoading(tile) {
+      tile.querySelectorAll('.loading').forEach(el => el.remove());
+      requestAnimationFrame(updateHealthIndicators);
+    }
+
+    function renderVideo(tile, feed, index) {
+      const video = document.createElement('video');
+      video.className = 'media';
+      video.src = feed.url;
+      video.controls = false;
+      video.autoplay = !state.pausedAll;
+      video.muted = shouldMute(index);
+      video.volume = shouldMute(index) ? 0 : getFeedVolume(feed);
+      video.playsInline = true;
+      video.addEventListener('loadeddata', () => { clearLoading(tile); setFeedHealth(index, 'ready'); }, { once: true });
+      video.addEventListener('canplay', () => { clearLoading(tile); setFeedHealth(index, 'ready'); }, { once: true });
+      video.addEventListener('playing', () => setFeedHealth(index, 'playing'));
+      video.addEventListener('pause', () => setFeedHealth(index, 'paused'));
+      video.onerror = () => { setFeedHealth(index, 'error'); renderErrorReplacing(tile, feed, index, 'Stream unavailable or unsupported video type.'); };
+      tile.appendChild(video);
+    }
+
+    function renderAudio(tile, feed, index) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'audio-tile';
+      addRadioIcon(wrapper);
+      const label = document.createElement('div');
+      label.className = 'audio-label';
+      label.textContent = feed.name || 'Audio Feed';
+      const audio = document.createElement('audio');
+      audio.className = 'media';
+      audio.src = feed.url;
+      audio.controls = false;
+      audio.autoplay = !state.pausedAll;
+      audio.muted = shouldMute(index);
+      audio.volume = shouldMute(index) ? 0 : getFeedVolume(feed);
+      audio.addEventListener('canplay', () => { clearLoading(tile); setFeedHealth(index, 'ready'); }, { once: true });
+      audio.addEventListener('playing', () => setFeedHealth(index, 'playing'));
+      audio.addEventListener('pause', () => setFeedHealth(index, 'paused'));
+      audio.onerror = () => { setFeedHealth(index, 'error'); renderErrorReplacing(tile, feed, index, 'Stream unavailable or unsupported audio type.'); };
+      wrapper.appendChild(label);
+      wrapper.appendChild(audio);
+      tile.appendChild(wrapper);
+    }
+
+    function renderPls(tile, feed, index) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'audio-tile';
+      addRadioIcon(wrapper);
+      const label = document.createElement('div');
+      label.className = 'audio-label';
+      label.textContent = `${feed.name || 'PLS Audio'}: loading playlist...`;
+      wrapper.appendChild(label);
+      tile.appendChild(wrapper);
+
+      fetch(feed.url, { cache: 'no-store' })
+        .then(response => {
+          if (!response.ok) throw new Error('Playlist unavailable.');
+          return response.text();
+        })
+        .then(text => {
+          const entries = parsePls(text);
+          if (!entries.length) throw new Error('No playable URLs found in PLS file.');
+          tryPlsEntry(tile, wrapper, label, feed, index, entries, 0);
+        })
+        .catch(() => {
+          renderErrorReplacing(tile, feed, index, 'PLS playlist unavailable or blocked by CORS.');
+        });
+    }
+
+    function parsePls(text) {
+      return text
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(line => /^File\d+=/i.test(line))
+        .map(line => line.replace(/^File\d+=/i, '').trim())
+        .filter(url => /^https?:\/\//i.test(url));
+    }
+
+    function tryPlsEntry(tile, wrapper, label, feed, index, entries, entryIndex) {
+      if (entryIndex >= entries.length) {
+        renderErrorReplacing(tile, feed, index, 'No playable PLS stream found.');
+        return;
+      }
+
+      label.textContent = `${feed.name || 'PLS Audio'}: trying stream ${entryIndex + 1} of ${entries.length}`;
+      const audio = document.createElement('audio');
+      audio.className = 'media';
+      audio.src = entries[entryIndex];
+      audio.controls = false;
+      audio.autoplay = !state.pausedAll;
+      audio.muted = shouldMute(index);
+      audio.volume = shouldMute(index) ? 0 : getFeedVolume(feed);
+      audio.addEventListener('canplay', () => {
+        clearLoading(tile);
+        setFeedHealth(index, 'ready');
+        label.textContent = feed.name || 'PLS Audio';
+        syncAudioState();
+      }, { once: true });
+      audio.addEventListener('playing', () => setFeedHealth(index, 'playing'));
+      audio.addEventListener('pause', () => setFeedHealth(index, 'paused'));
+      audio.onerror = () => {
+        audio.remove();
+        tryPlsEntry(tile, wrapper, label, feed, index, entries, entryIndex + 1);
+      };
+      wrapper.appendChild(audio);
+      audio.load();
+    }
+
+    function renderM3u(tile, feed, index) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'audio-tile';
+      addRadioIcon(wrapper);
+      const label = document.createElement('div');
+      label.className = 'audio-label';
+      label.textContent = `${feed.name || 'M3U Audio'}: loading playlist...`;
+      wrapper.appendChild(label);
+      tile.appendChild(wrapper);
+
+      fetch(feed.url, { cache: 'no-store' })
+        .then(response => {
+          if (!response.ok) throw new Error('Playlist unavailable.');
+          return response.text();
+        })
+        .then(text => {
+          const entries = parseM3u(text);
+          if (!entries.length) throw new Error('No playable URLs found in M3U file.');
+          tryPlaylistEntry(tile, wrapper, label, feed, index, entries, 0, 'M3U Audio');
+        })
+        .catch(() => {
+          renderErrorReplacing(tile, feed, index, 'M3U playlist unavailable or blocked by CORS.');
+        });
+    }
+
+    function parseM3u(text) {
+      return text
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(line => line && !line.startsWith('#'))
+        .filter(url => /^https?:\/\//i.test(url));
+    }
+
+    function tryPlaylistEntry(tile, wrapper, label, feed, index, entries, entryIndex, labelType) {
+      if (entryIndex >= entries.length) {
+        renderErrorReplacing(tile, feed, index, `No playable ${labelType} stream found.`);
+        return;
+      }
+
+      label.textContent = `${feed.name || labelType}: trying stream ${entryIndex + 1} of ${entries.length}`;
+      const audio = document.createElement('audio');
+      audio.className = 'media';
+      audio.src = entries[entryIndex];
+      audio.controls = false;
+      audio.autoplay = !state.pausedAll;
+      audio.muted = shouldMute(index);
+      audio.volume = shouldMute(index) ? 0 : getFeedVolume(feed);
+      audio.addEventListener('canplay', () => {
+        clearLoading(tile);
+        setFeedHealth(index, 'ready');
+        label.textContent = feed.name || labelType;
+        syncAudioState();
+      }, { once: true });
+      audio.addEventListener('playing', () => setFeedHealth(index, 'playing'));
+      audio.addEventListener('pause', () => setFeedHealth(index, 'paused'));
+      audio.onerror = () => {
+        audio.remove();
+        tryPlaylistEntry(tile, wrapper, label, feed, index, entries, entryIndex + 1, labelType);
+      };
+      wrapper.appendChild(audio);
+      audio.load();
+    }
+
+    function renderDash(tile, feed, index) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'audio-tile';
+      addRadioIcon(wrapper);
+      const label = document.createElement('div');
+      label.className = 'audio-label';
+      label.textContent = feed.name || 'DASH / MPD';
+      const audio = document.createElement('audio');
+      audio.className = 'media';
+      audio.controls = false;
+      audio.autoplay = !state.pausedAll;
+      audio.muted = shouldMute(index);
+      audio.volume = shouldMute(index) ? 0 : getFeedVolume(feed);
+      audio.addEventListener('canplay', () => { clearLoading(tile); setFeedHealth(index, 'ready'); }, { once: true });
+      audio.addEventListener('playing', () => setFeedHealth(index, 'playing'));
+      audio.addEventListener('pause', () => setFeedHealth(index, 'paused'));
+      wrapper.appendChild(label);
+      wrapper.appendChild(audio);
+      tile.appendChild(wrapper);
+
+      if (!window.dashjs) {
+        renderErrorReplacing(tile, feed, index, 'DASH support library did not load.');
+        return;
+      }
+      try {
+        const player = dashjs.MediaPlayer().create();
+        player.initialize(audio, feed.url, true);
+        player.on(dashjs.MediaPlayer.events.ERROR, () => renderErrorReplacing(tile, feed, index, 'DASH stream unavailable or blocked.'));
+        dashInstances[index] = player;
+      } catch (_) {
+        renderErrorReplacing(tile, feed, index, 'Unable to initialize DASH stream.');
+      }
+    }
+
+    function renderHls(tile, feed, index) {
+      const label = document.createElement('div');
+      label.className = 'stream-label';
+      label.textContent = feed.name || 'HLS Stream';
+      tile.appendChild(label);
+
+      const video = document.createElement('video');
+      video.className = 'media';
+      video.controls = false;
+      video.autoplay = !state.pausedAll;
+      video.muted = shouldMute(index);
+      video.volume = shouldMute(index) ? 0 : getFeedVolume(feed);
+      video.playsInline = true;
+      video.addEventListener('loadedmetadata', () => { if (video.videoWidth > 0) label.remove(); }, { once: true });
+      video.addEventListener('loadeddata', () => { clearLoading(tile); setFeedHealth(index, 'ready'); }, { once: true });
+      video.addEventListener('canplay', () => { clearLoading(tile); setFeedHealth(index, 'ready'); }, { once: true });
+      video.addEventListener('playing', () => setFeedHealth(index, 'playing'));
+      video.addEventListener('pause', () => setFeedHealth(index, 'paused'));
+      tile.appendChild(video);
+
+      if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = feed.url;
+      } else if (window.Hls && Hls.isSupported()) {
+        const hls = new Hls();
+        hls.loadSource(feed.url);
+        hls.attachMedia(video);
+        hls.on(Hls.Events.ERROR, (_, data) => {
+          if (data.fatal) { setFeedHealth(index, 'error'); renderErrorReplacing(tile, feed, index, 'HLS stream unavailable or blocked.'); }
+        });
+        hlsInstances[index] = hls;
+      } else {
+        renderErrorReplacing(tile, feed, index, 'HLS is not supported in this browser.');
+      }
+    }
+
+    function renderYouTube(tile, feed, index) {
+      const embedUrl = toYouTubeEmbed(feed.url, shouldMute(index));
+      if (!embedUrl) {
+        renderError(tile, 'Invalid YouTube URL. Try a direct watch URL if the channel live URL fails.');
+        return;
+      }
+      const iframe = document.createElement('iframe');
+      iframe.className = 'frame';
+      iframe.src = embedUrl;
+      iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+      iframe.allowFullscreen = true;
+      iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+      iframe.addEventListener('load', () => { clearLoading(tile); setFeedHealth(index, 'ready'); }, { once: true });
+      tile.appendChild(iframe);
+    }
+
+    function renderImage(tile, feed) {
+      const img = document.createElement('img');
+      img.className = 'image-content';
+      img.src = feed.url;
+      img.alt = feed.name || 'Image feed';
+      img.addEventListener('load', () => { clearLoading(tile); }, { once: true });
+      img.onerror = () => renderErrorReplacing(tile, feed, null, 'Image unavailable.');
+      tile.appendChild(img);
+    }
+
+    function renderText(tile, feed, index) {
+      const div = document.createElement('div');
+      div.className = 'text-content';
+      div.innerHTML = sanitizeRichText(feed.text || feed.url || '');
+      tile.appendChild(div);
+      clearLoading(tile);
+      setFeedHealth(index, 'ready');
+    }
+
+
+
+    function renderClock(tile, feed, index) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'widget-tile clock-widget';
+      const main = document.createElement('div');
+      main.className = 'widget-main';
+      wrapper.appendChild(main);
+      tile.appendChild(wrapper);
+      const update = () => {
+        main.textContent = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }).replace(/\s/g, '\u00a0');
+      };
+      update();
+      tileIntervals[index] = window.setInterval(update, 1000);
+      clearLoading(tile);
+      setFeedHealth(index, 'ready');
+    }
+
+    function renderDate(tile, feed, index) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'widget-tile date-widget';
+      const main = document.createElement('div');
+      main.className = 'widget-main';
+      wrapper.appendChild(main);
+      tile.appendChild(wrapper);
+      const update = () => {
+        const now = new Date();
+        main.innerHTML = `<span>${now.toLocaleDateString('en-US', { weekday: 'long' })}</span><span>${now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</span>`;
+      };
+      update();
+      tileIntervals[index] = window.setInterval(update, 60000);
+      clearLoading(tile);
+      setFeedHealth(index, 'ready');
+    }
+
+    function addClickCatcher(tile, index) {
+      const catcher = document.createElement('div');
+      catcher.className = 'click-catcher';
+      catcher.title = 'Click to select. Drag to move. Double-click for fullscreen.';
+      catcher.title = 'Click to make this tile the active audio source. Drag to swap tiles.';
+      catcher.draggable = true;
+      catcher.addEventListener('dragstart', startTileDrag);
+      catcher.addEventListener('dragend', endTileDrag);
+      catcher.addEventListener('click', (event) => {
+        event.stopPropagation();
+        activateAudio(Number(event.currentTarget.closest('.tile').dataset.index));
+      });
+      catcher.addEventListener('dblclick', (event) => {
+        event.stopPropagation();
+        const idx = Number(event.currentTarget.closest('.tile').dataset.index);
+        if (state.fullscreenIndex === idx) exitFullscreenTile();
+        else fullscreenTile(idx);
+      });
+      tile.appendChild(catcher);
+    }
+
+    function startTileDrag(event) {
+      const tile = event.currentTarget.closest('.tile');
+      draggedIndex = Number(tile.dataset.index);
+      tile.classList.add('dragging');
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', String(draggedIndex));
+
+      dragGhost = tile.cloneNode(true);
+      dragGhost.classList.add('drag-ghost');
+      dragGhost.classList.remove('dragging', 'drop-target', 'fullscreen-tile');
+      dragGhost.querySelectorAll('iframe, video, audio').forEach(el => {
+        const placeholder = document.createElement('div');
+        placeholder.style.cssText = 'width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#9aa9ba;background:#070a0f;font-size:13px;';
+        placeholder.textContent = state.tiles[draggedIndex]?.name || 'Feed';
+        el.replaceWith(placeholder);
+      });
+      document.body.appendChild(dragGhost);
+      const rect = tile.getBoundingClientRect();
+      dragGhost.style.width = Math.min(rect.width, 260) + 'px';
+      dragGhost.style.height = Math.min(rect.height, 160) + 'px';
+      try { event.dataTransfer.setDragImage(dragGhost, Math.min(event.offsetX || 30, rect.width / 2), Math.min(event.offsetY || 30, rect.height / 2)); } catch (_) {}
+    }
+
+    function endTileDrag() {
+      draggedIndex = null;
+      document.querySelectorAll('.tile').forEach(t => t.classList.remove('dragging', 'drop-target'));
+      if (dragGhost) {
+        dragGhost.remove();
+        dragGhost = null;
+      }
+    }
+
+    function renderError(tile, message) {
+      const shell = tile.closest('.tile');
+      if (shell) { shell.classList.add('tile-error'); const idx = Number(shell.dataset.index); if (!Number.isNaN(idx) && state.tiles[idx]) state.tiles[idx].health = 'error'; }
+      const error = document.createElement('div');
+      error.className = 'error';
+      error.textContent = message;
+      tile.appendChild(error);
+    }
+
+    function renderErrorReplacing(tile, feed, index, message) {
+      const hover = tile.querySelector('.hover-layer');
+      tile.innerHTML = '';
+      renderError(tile, message);
+      if (feed && typeof index === 'number') addHoverControls(tile, feed, index);
+      else if (hover) tile.appendChild(hover);
+    }
+
+    function addHoverControls(tile, feed, index) {
+      const layer = document.createElement('div');
+      layer.className = 'hover-layer';
+
+
+      const toolbar = document.createElement('div');
+      toolbar.className = 'tile-toolbar';
+
+      const refresh = toolButton('Refresh', (event) => renderTileAt(Number(event.currentTarget.closest('.tile').dataset.index))); 
+      const edit = toolButton('Edit Feed', (event) => openAddFeedModal(Number(event.currentTarget.closest('.tile').dataset.index), true));
+      const remove = toolButton('Remove Feed', (event) => removeFeed(Number(event.currentTarget.closest('.tile').dataset.index))); 
+      remove.classList.add('remove');
+
+      toolbar.appendChild(refresh);
+      toolbar.appendChild(edit);
+      toolbar.appendChild(remove);
+      layer.appendChild(toolbar);
+      tile.appendChild(layer);
+    }
+
+    function toolButton(label, handler) {
+      const button = document.createElement('button');
+      button.className = 'tool-btn no-tile-drag';
+      button.draggable = false;
+      button.textContent = label;
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        handler(event);
+      });
+      return button;
+    }
+
+    function isVolumeCapable(type) {
+      return ['video', 'audio', 'pls', 'm3u', 'hls', 'dash', 'youtube'].includes(type);
+    }
+
+    function getFeedVolume(feed) {
+      if (!feed || typeof feed.volume !== 'number' || Number.isNaN(feed.volume)) return 0.5;
+      return Math.max(0, Math.min(1, feed.volume));
+    }
+
+    function shouldMute(index) {
+      return state.globalMuted || state.activeAudioIndex !== index;
+    }
+
+    function activateAudio(index) {
+      const feed = state.tiles[index];
+      if (!feed) return;
+      state.activeAudioIndex = index;
+      state.lastActiveAudioIndex = index;
+      syncAudioState();
+      saveCurrentGrid();
+    }
+
+    function toggleGlobalMute() {
+      if (!state.globalMuted) {
+        state.globalMuted = true;
+        state.lastActiveAudioIndex = state.activeAudioIndex;
+      } else {
+        state.globalMuted = false;
+        if (state.lastActiveAudioIndex !== null && state.tiles[state.lastActiveAudioIndex]) {
+          state.activeAudioIndex = state.lastActiveAudioIndex;
+        }
+      }
+      syncAudioState();
+      saveCurrentGrid();
+    }
+
+    function syncAudioState() {
+      document.querySelectorAll('.tile').forEach(tile => {
+        const index = Number(tile.dataset.index);
+        const active = state.activeAudioIndex === index;
+        tile.classList.toggle('active-audio', active);
+
+        tile.querySelectorAll('video, audio').forEach(media => {
+          const muted = shouldMute(index);
+          media.muted = muted;
+          media.volume = muted ? 0 : getFeedVolume(state.tiles[index]);
+          if (state.pausedAll) { media.pause(); }
+          else if (!muted) media.play().catch(() => {});
+        });
+
+        tile.querySelectorAll('iframe').forEach(frame => {
+          const feed = state.tiles[index];
+          const muted = shouldMute(index);
+          if (feed && feed.type === 'youtube') {
+            if (state.pausedAll) postYouTubeCommand(frame, 'pauseVideo');
+            postYouTubeCommand(frame, muted ? 'mute' : 'unMute');
+            if (!muted) postYouTubeCommand(frame, 'setVolume', [Math.round(getFeedVolume(feed) * 100)]);
+          }
+        });
+
+        const status = tile.querySelector('.tile-mute-status');
+        if (status) {
+          const feed = state.tiles[index];
+          status.textContent = feed ? (shouldMute(index) ? 'Muted' : 'Playing') : '';
+        }
+      });
+      updateAudioStatus();
+      updateHealthIndicators();
+    }
+
+    function postYouTubeCommand(frame, func, args = []) {
+      try {
+        frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+      } catch (_) {}
+    }
+
+    function updateAudioStatus() {
+      const playing = !state.globalMuted;
+      audioStatus.classList.toggle('playing', playing);
+      audioStatusText.textContent = playing ? 'Playing' : 'Muted';
+    }
+
+    async function removeFeed(index) {
+      const feed = state.tiles[index];
+      if (!feed) return;
+      const ok = await appConfirm('Remove this feed from the tile?', 'Remove Feed', ['Cancel', 'Remove']);
+      if (!ok) return;
+      stopFeedAt(index);
+      state.tiles[index] = blankTile();
+      if (state.activeAudioIndex === index) {
+        state.activeAudioIndex = null;
+      }
+      if (state.lastActiveAudioIndex === index) state.lastActiveAudioIndex = null;
+      saveCurrentGrid();
+      renderTileAt(index);
+    }
+
+    function stopFeedAt(index) {
+      const media = grid.querySelector(`.tile[data-index="${index}"] video, .tile[data-index="${index}"] audio`);
+      if (media) {
+        media.pause();
+        media.removeAttribute('src');
+        media.load();
+      }
+    }
+
+    function handleDragOver(event) {
+      event.preventDefault();
+      const tile = event.currentTarget;
+      const index = Number(tile.dataset.index);
+      if (draggedIndex !== null && draggedIndex !== index) {
+        tile.classList.add('drop-target');
+      }
+    }
+
+    function handleDrop(event) {
+      event.preventDefault();
+      const targetIndex = Number(event.currentTarget.dataset.index);
+      event.currentTarget.classList.remove('drop-target');
+      if (draggedIndex === null || draggedIndex === targetIndex) return;
+      const temp = state.tiles[draggedIndex];
+      state.tiles[draggedIndex] = state.tiles[targetIndex];
+      state.tiles[targetIndex] = temp;
+
+      if (state.activeAudioIndex === draggedIndex) state.activeAudioIndex = targetIndex;
+      else if (state.activeAudioIndex === targetIndex) state.activeAudioIndex = draggedIndex;
+
+      if (state.lastActiveAudioIndex === draggedIndex) state.lastActiveAudioIndex = targetIndex;
+      else if (state.lastActiveAudioIndex === targetIndex) state.lastActiveAudioIndex = draggedIndex;
+
+      const fromIndex = draggedIndex;
+      swapTileElements(fromIndex, targetIndex);
+      draggedIndex = null;
+      if (dragGhost) {
+        dragGhost.remove();
+        dragGhost = null;
+      }
+      syncAudioState();
+      saveCurrentGrid();
+    }
+
+
+    function swapTileElements(fromIndex, targetIndex) {
+      const fromEl = grid.querySelector(`.tile[data-index="${fromIndex}"]`);
+      const targetEl = grid.querySelector(`.tile[data-index="${targetIndex}"]`);
+      if (!fromEl || !targetEl) return;
+
+      const marker = document.createElement('div');
+      grid.insertBefore(marker, fromEl);
+      grid.insertBefore(fromEl, targetEl);
+      grid.insertBefore(targetEl, marker);
+      marker.remove();
+
+      fromEl.dataset.index = String(targetIndex);
+      targetEl.dataset.index = String(fromIndex);
+      fromEl.classList.remove('dragging', 'drop-target');
+      targetEl.classList.remove('dragging', 'drop-target');
+    }
+
+    function togglePageFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+    function fullscreenTile(index) {
+      const tile = grid.querySelector(`.tile[data-index="${index}"]`);
+      if (!tile) return;
+      exitFullscreenTile();
+      state.fullscreenIndex = index;
+      tile.classList.add('fullscreen-tile');
+    }
+
+    function exitFullscreenTile() {
+      state.fullscreenIndex = null;
+      document.querySelectorAll('.fullscreen-tile').forEach(tile => tile.classList.remove('fullscreen-tile'));
+    }
+
+    function openAddFeedModal(index, editMode = false) {
+      modalTileIndex = index;
+      selectedWidgetType = null;
+      userOverrodeType = false;
+      commonFeedsSelect.value = '';
+      const existing = state.tiles[index];
+      feedModalTitle.textContent = existing || editMode ? 'Edit Feed' : 'Add Feed';
+      document.getElementById('addFeedBtn').textContent = existing || editMode ? 'Save Feed' : 'Add';
+      if (existing) {
+        feedNameInput.value = existing.name || '';
+        feedUrlInput.value = existing.url || '';
+        feedTextInput.innerHTML = sanitizeRichText(existing.text || '');
+        if (existing.type === 'clock' || existing.type === 'date') {
+          selectedWidgetType = existing.type;
+          feedTypeSelect.value = 'text';
+        } else {
+          feedTypeSelect.value = existing.type || 'hls';
+        }
+        detectedNote.textContent = 'Editing existing feed.';
+        userOverrodeType = true;
+      } else {
+        feedNameInput.value = '';
+        feedUrlInput.value = '';
+        feedTextInput.innerHTML = '';
+        feedTypeSelect.value = 'hls';
+        detectedNote.textContent = 'Enter a URL and NewsMatrix will try to detect the feed type.';
+      }
+      updateTypeFields();
+      feedModalBackdrop.classList.add('visible');
+      setTimeout(() => feedNameInput.focus(), 0);
+    }
+
+    function closeModal() {
+      feedModalBackdrop.classList.remove('visible');
+      document.getElementById('addFeedBtn').textContent = 'Add';
+      modalTileIndex = null;
+      selectedWidgetType = null;
+    }
+
+    async function addFeedFromModal() {
+      if (modalTileIndex === null) return;
+      const type = selectedWidgetType || feedTypeSelect.value;
+      const name = feedNameInput.value.trim() || defaultNameForType(type);
+      const url = feedUrlInput.value.trim();
+      const text = sanitizeRichText(feedTextInput.innerHTML.trim());
+
+      if (type === 'clock' || type === 'date') {
+        state.tiles[modalTileIndex] = { name, url: '', text: '', type };
+      } else if (type === 'text') {
+        if (!text) {
+          await appAlert('Enter text for this tile.');
+          return;
+        }
+        state.tiles[modalTileIndex] = { name, url: '', text, type };
+      } else {
+        if (!url) {
+          await appAlert('Enter a feed URL.');
+          return;
+        }
+        state.tiles[modalTileIndex] = { name, url, type, volume: isVolumeCapable(type) ? 0.5 : undefined };
+      }
+
+      const changedIndex = modalTileIndex;
+      closeModal();
+      saveCurrentGrid();
+      renderTileAt(changedIndex);
+    }
+
+    function defaultNameForType(type) {
+      return feedTypes[type] || 'Feed';
+    }
+
+    function autoDetectType() {
+      if (userOverrodeType) return;
+      const url = feedUrlInput.value.trim();
+      const detected = detectFeedType(url);
+      if (detected) {
+        feedTypeSelect.value = detected;
+        selectedWidgetType = null;
+        detectedNote.textContent = `Detected: ${feedTypes[detected]}. Change Feed Type to override.`;
+      } else {
+        feedTypeSelect.value = 'hls';
+        selectedWidgetType = null;
+        detectedNote.textContent = 'Type unclear. Defaulting to HLS Stream. Change Feed Type to override.';
+      }
+      updateTypeFields();
+    }
+
+    function detectFeedType(url) {
+      const clean = url.toLowerCase().split('?')[0].split('#')[0];
+      if (!url) return null;
+      if (/youtube\.com|youtu\.be/.test(clean)) return 'youtube';
+      if (clean.endsWith('.m3u8')) return 'hls';
+      if (clean.endsWith('.mpd')) return 'dash';
+      if (clean.endsWith('.pls')) return 'pls';
+      if (clean.endsWith('.m3u')) return 'm3u';
+      if (/\.(mp4|webm|mov|m4v)$/.test(clean)) return 'video';
+      if (/\.(mp3|aac|ogg|oga|wav|m4a)$/.test(clean)) return 'audio';
+      if (/\.(jpg|jpeg|png|gif|webp|svg|avif)$/.test(clean)) return 'image';
+      return null;
+    }
+
+    function updateTypeFields() {
+      const activeType = selectedWidgetType || feedTypeSelect.value;
+      const isText = activeType === 'text';
+      const isWidget = activeType === 'clock' || activeType === 'date';
+      document.getElementById('typeField').style.display = isWidget ? 'none' : '';
+      urlField.style.display = (isText || isWidget) ? 'none' : '';
+      textField.style.display = isText ? '' : 'none';
+    }
+
+    function toYouTubeEmbed(url, muted = true) {
+      try {
+        const parsed = new URL(url.trim());
+        const host = parsed.hostname.replace(/^www\./, '');
+        const pathParts = parsed.pathname.split('/').filter(Boolean);
+        let id = '';
+
+        if (host === 'youtu.be') {
+          id = pathParts[0] || '';
+        } else if (parsed.searchParams.get('v')) {
+          id = parsed.searchParams.get('v');
+        } else if (pathParts[0] === 'embed' && pathParts[1]) {
+          id = pathParts[1];
+        } else if (pathParts[0] === 'live' && pathParts[1]) {
+          id = pathParts[1];
+        } else if (pathParts[0] === 'shorts' && pathParts[1]) {
+          id = pathParts[1];
+        }
+
+        const params = new URLSearchParams({ autoplay: state.pausedAll ? '0' : '1', mute: muted ? '1' : '0', playsinline: '1', rel: '0', enablejsapi: '1' });
+        if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+          params.set('origin', window.location.origin);
+        }
+
+        if (id) return `https://www.youtube.com/embed/${encodeURIComponent(id)}?${params.toString()}`;
+
+        if (pathParts[pathParts.length - 1] === 'live') {
+          let channel = '';
+          if (pathParts[0] === 'channel' && pathParts[1]) channel = pathParts[1];
+          else channel = pathParts[0];
+          if (youtubeChannelMap[channel]) channel = youtubeChannelMap[channel];
+          if (channel && channel.startsWith('@')) channel = youtubeChannelMap[channel] || '';
+          if (channel) {
+            params.set('channel', channel);
+            return `https://www.youtube.com/embed/live_stream?${params.toString()}`;
+          }
+        }
+
+        return '';
+      } catch (_) {
+        return '';
+      }
+    }
+
+
+
+    function cleanupTileIntervals() {
+      Object.values(tileIntervals).forEach(id => window.clearInterval(id));
+      tileIntervals = {};
+    }
+
+    function cleanupTileInterval(index) {
+      if (tileIntervals[index]) {
+        window.clearInterval(tileIntervals[index]);
+        delete tileIntervals[index];
+      }
+    }
+
+    function cleanupHls(index = null) {
+      if (index === null) {
+        Object.values(hlsInstances).forEach(hls => {
+          try { hls.destroy(); } catch (_) {}
+        });
+        hlsInstances = {};
+        Object.values(dashInstances).forEach(player => {
+          try { player.reset(); } catch (_) {}
+        });
+        dashInstances = {};
+        return;
+      }
+      if (hlsInstances[index]) {
+        try { hlsInstances[index].destroy(); } catch (_) {}
+        delete hlsInstances[index];
+      }
+      if (dashInstances[index]) {
+        try { dashInstances[index].reset(); } catch (_) {}
+        delete dashInstances[index];
+      }
+    }
+
+    init();
+    window.setTimeout(() => {
+      const startup = document.getElementById('startupScreen');
+      if (startup) startup.classList.add('hidden');
+    }, 850);
+  </script>
+</body>
+</html>

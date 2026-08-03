@@ -1,0 +1,23 @@
+{
+  "version": "1.0",
+  "grids": [
+    {
+      "id": "los-angeles-news",
+      "name": "Los Angeles News",
+      "gridSize": 3,
+      "tiles": ["fox-la", "abc7-la", "ktla-simulcast", "kabc-radio", "knx-radio", "kcrw", null, "widget-clock", "widget-date"]
+    },
+    {
+      "id": "national-news",
+      "name": "National News",
+      "gridSize": 3,
+      "tiles": ["abc-news-live", "cbs-news-247", "nbc-news-now", "reuters", "bloomberg-tv", "livenow-fox", null, "widget-clock", "widget-date"]
+    },
+    {
+      "id": "international-news",
+      "name": "International News",
+      "gridSize": 3,
+      "tiles": ["sky-news", "dw-news", "france24-en", "aljazeera-en", "nhk-world", "wion", "bbc-world-service", "widget-clock", "widget-date"]
+    }
+  ]
+}

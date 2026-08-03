@@ -1,0 +1,27 @@
+{
+  "version": "1.0",
+  "feeds": [
+    { "id": "widget-clock", "category": "Widgets", "name": "Clock", "type": "clock", "url": "" },
+    { "id": "widget-date", "category": "Widgets", "name": "Date", "type": "date", "url": "" },
+    { "id": "fox-la", "category": "Los Angeles", "name": "FOX Los Angeles", "type": "youtube", "url": "https://www.youtube.com/watch?v=8u8pQ_uLGjo", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "abc7-la", "category": "Los Angeles", "name": "ABC7 Los Angeles", "type": "youtube", "url": "https://www.youtube.com/watch?v=s3iVFJoxrYc", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "ktla-simulcast", "category": "Los Angeles", "name": "KTLA Simulcast", "type": "hls", "url": "https://stream.revma.ihrhls.com/zc6927", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "abc-news-live", "category": "National", "name": "ABC News Live", "type": "youtube", "url": "https://www.youtube.com/watch?v=iipR5yUp36o", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "cbs-news-247", "category": "National", "name": "CBS News 24/7", "type": "youtube", "url": "https://www.youtube.com/watch?v=zvMSZFgWYBA", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "nbc-news-now", "category": "National", "name": "NBC News NOW", "type": "youtube", "url": "https://www.youtube.com/watch?v=wlCTayPHEqU", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "reuters", "category": "National", "name": "Reuters", "type": "youtube", "url": "https://www.youtube.com/watch?v=PguiKaxV24M", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "bloomberg-tv", "category": "National", "name": "Bloomberg Television", "type": "youtube", "url": "https://www.youtube.com/watch?v=QB5BNdBFujE", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "livenow-fox", "category": "National", "name": "LiveNOW from FOX", "type": "youtube", "url": "https://www.youtube.com/watch?v=C96oohpWBGw", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "sky-news", "category": "International", "name": "Sky News", "type": "youtube", "url": "https://www.youtube.com/watch?v=YDvsBbKfLPA", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "dw-news", "category": "International", "name": "DW News", "type": "youtube", "url": "https://www.youtube.com/watch?v=LuKwFajn37U", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "france24-en", "category": "International", "name": "France 24 English", "type": "youtube", "url": "https://www.youtube.com/watch?v=HvZt-nh9sGg", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "aljazeera-en", "category": "International", "name": "Al Jazeera English", "type": "youtube", "url": "https://www.youtube.com/watch?v=gCNeDWCI0vo", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "nhk-world", "category": "International", "name": "NHK World Japan", "type": "youtube", "url": "https://www.youtube.com/watch?v=f0lYkdA-Gtw", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "wion", "category": "International", "name": "WION", "type": "youtube", "url": "https://www.youtube.com/watch?v=vfszY1JYbMc", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "kabc-radio", "category": "Radio", "name": "KABC Radio", "type": "pls", "url": "https://playerservices.streamtheworld.com/pls/KABCAM.pls", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "knx-radio", "category": "Radio", "name": "KNX Radio", "type": "m3u", "url": "https://live.amperwave.net/playlist/audacy-knxammp3-imc.m3u", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "bbc-world-service", "category": "Radio", "name": "BBC World Service", "type": "dash", "url": "https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/dash/nonuk/pc_hd_abr_v2/cfsgc/bbc_world_service_news_internet.mpd", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "kvta-ventura", "category": "Radio", "name": "KVTA Ventura", "type": "audio", "url": "https://live.amperwave.net/direct/townsquare-kmndammp3-ibc3.mp3", "verified": true, "lastVerified": "2026-07-04" },
+    { "id": "kcrw", "category": "Radio", "name": "KCRW", "type": "audio", "url": "https://streams.kcrw.com/kcrw_aac", "verified": true, "lastVerified": "2026-07-04" }
+  ]
+}
